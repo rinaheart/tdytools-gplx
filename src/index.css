@@ -20,7 +20,7 @@
 
   --text-main: #0f172a;
   --text-muted: #64748b;
-  --text-subtle: #94a3b8;
+  --text-subtle: #475569;
 
   --color-brand: #2563eb;
   --color-brand-hover: #1d4ed8;
@@ -40,7 +40,7 @@
 
   --text-main: #f8fafc;
   --text-muted: #94a3b8;
-  --text-subtle: #64748b;
+  --text-subtle: #94a3b8;
 
   --color-brand: #3b82f6;
   --color-brand-hover: #60a5fa;
@@ -66,7 +66,7 @@ body {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -77,16 +77,16 @@ body {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .animate-slide-up {
-  animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Safe Area Insets for Modern Mobile Devices (Notch, Home Bar) */
@@ -136,13 +136,23 @@ body {
 
 /* Accessibility: Respect Reduced Motion Preferences */
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+  .animate-ping,
+  .animate-pulse,
+  .animate-fade-in,
+  .animate-slide-up {
+    animation: none !important;
+  }
+  .animate-ping {
+    opacity: 0 !important;
+  }
   *,
   ::before,
   ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+    transition-property: color, background-color, border-color, opacity, box-shadow !important;
+    transition-duration: 0.12s !important;
   }
 }
 

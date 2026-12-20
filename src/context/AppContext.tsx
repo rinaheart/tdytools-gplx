@@ -36,6 +36,7 @@ import {
   saveCramSession
 } from '../services/cramEngine';
 import { db } from '../db/dexie';
+import { scrollToTop } from '../utils/quizUx';
 
 import rawQuestions from '../../data/questions.json';
 import rawManifest from '../../data/manifest.json';
@@ -87,6 +88,7 @@ export interface AppContextType {
   startRandomExam: () => void;
   startFixedExam: (examNumber: number) => void;
   recordExamAnswer: (questionId: string, optionId: number | undefined) => void;
+  toggleExamFlag: (questionId: string) => void;
   submitExam: () => Promise<void>;
   resumeExamSession: () => void;
   cancelActiveSession: () => Promise<void>;
@@ -154,6 +156,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     initDb();
   }, []);
+
+  useEffect(() => {
+    scrollToTop('auto');
+  }, [currentView]);
 
   useEffect(() => {
     if (darkMode) {
@@ -262,6 +268,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...activeSession.answers,
         [questionId]: optionId
       }
+    };
+    setActiveSession(updated);
+    saveActiveSession(updated);
+  };
+
+  const toggleExamFlag = (questionId: string) => {
+    if (!activeSession || activeSession.isSubmitted) return;
+    const existing = activeSession.flaggedQuestionIds ?? [];
+    const nextFlags = existing.includes(questionId)
+      ? existing.filter(id => id !== questionId)
+      : [...existing, questionId];
+    const updated: ActiveExamSession = {
+      ...activeSession,
+      flaggedQuestionIds: nextFlags
     };
     setActiveSession(updated);
     saveActiveSession(updated);
@@ -527,6 +547,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         startRandomExam,
         startFixedExam,
         recordExamAnswer,
+        toggleExamFlag,
         submitExam,
         resumeExamSession,
         cancelActiveSession,

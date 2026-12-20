@@ -1,10 +1,14 @@
-const CACHE_NAME = 'tdytools-gplx-v3';
+const CACHE_NAME = 'tdytools-gplx-v4';
 
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/icon.svg'
+  '/icon.svg',
+  '/favicon-32x32.png',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png'
 ];
 
 self.addEventListener('install', (event) => {

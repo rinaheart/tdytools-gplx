@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { QuestionCard } from './QuestionCard';
 import { PRACTICE_MODE_POLICY } from '../types/quiz';
+import { getOptionIndexFromKey, isShortcutBlocked, scrollToTop } from '../utils/quizUx';
 import {
   AlertTriangle,
   Bookmark,
@@ -91,7 +92,7 @@ export const PracticeView: React.FC = () => {
 
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number>>({});
 
-  const handleSelectOption = (optId: number) => {
+  const handleSelectOption = useCallback((optId: number) => {
     if (!currentQuestion) return;
     // Chống click đúp cùng một phương án làm cộng dồn sai lệch consecutiveCorrect
     if (selectedOptions[currentQuestion.id] === optId) return;
@@ -106,35 +107,60 @@ export const PracticeView: React.FC = () => {
     if (!alreadyAnsweredInView) {
       answerQuestion(currentQuestion.id, optId, { mode: 'practice' });
     }
-  };
+  }, [currentQuestion, selectedOptions, answerQuestion]);
 
-  const handleNext = () => {
+  const navigateToQuestion = useCallback((nextIdx: number) => {
+    if (filteredQuestions.length === 0) return;
+    const clamped = Math.max(0, Math.min(filteredQuestions.length - 1, nextIdx));
+    setCurrentIndex(clamped);
+    scrollToTop('smooth');
+  }, [filteredQuestions.length]);
+
+  const handleNext = useCallback(() => {
     if (safeIndex < filteredQuestions.length - 1) {
-      setCurrentIndex(safeIndex + 1);
+      navigateToQuestion(safeIndex + 1);
     }
-  };
+  }, [safeIndex, filteredQuestions.length, navigateToQuestion]);
 
-  const handlePrev = () => {
+  const handlePrev = useCallback(() => {
     if (safeIndex > 0) {
-      setCurrentIndex(safeIndex - 1);
+      navigateToQuestion(safeIndex - 1);
     }
-  };
+  }, [safeIndex, navigateToQuestion]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (isShortcutBlocked(e)) return;
       if (e.key === 'ArrowRight') {
+        e.preventDefault();
         handleNext();
       } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
         handlePrev();
+      } else if (currentQuestion) {
+        const optIdx = getOptionIndexFromKey(e.key);
+        if (optIdx !== undefined && currentQuestion.options[optIdx]) {
+          e.preventDefault();
+          handleSelectOption(currentQuestion.options[optIdx].id);
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [safeIndex, filteredQuestions.length]);
+  }, [handleNext, handlePrev, currentQuestion, handleSelectOption]);
+
+  useEffect(() => {
+    if (!showGridDrawer) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowGridDrawer(false);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [showGridDrawer]);
 
   return (
     <div className="max-w-4xl mx-auto space-y-3 sm:space-y-5 pb-16 sm:pb-20 animate-fade-in">
+      <h1 className="sr-only">Ôn tập 600 câu hỏi sát hạch GPLX Hạng B</h1>
       {/* 1. Filter Toolbar */}
       <div className="bg-white dark:bg-[#121826] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm transition-all overflow-hidden">
         {isFilterCollapsed ? (
@@ -152,22 +178,22 @@ export const PracticeView: React.FC = () => {
                   {practiceFilter.chapterId ? `Chương ${practiceFilter.chapterId}` : 'Tất cả 6 chương'}
                 </span>
                 {practiceFilter.criticalOnly && (
-                  <span className="bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0">
+                  <span className="bg-rose-500/15 text-rose-700 dark:text-rose-400 text-[11px] px-1.5 py-0.5 rounded-md font-bold shrink-0">
                     Điểm liệt
                   </span>
                 )}
                 {practiceFilter.bookmarkedOnly && (
-                  <span className="bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0">
+                  <span className="bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[11px] px-1.5 py-0.5 rounded-md font-bold shrink-0">
                     Đã lưu
                   </span>
                 )}
                 {practiceFilter.status === 'review' && (
-                  <span className="bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0">
+                  <span className="bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[11px] px-1.5 py-0.5 rounded-md font-bold shrink-0">
                     Cần ôn
                   </span>
                 )}
                 {practiceFilter.status === 'unseen' && (
-                  <span className="bg-blue-500/15 text-blue-600 dark:text-blue-400 text-[10px] px-1.5 py-0.5 rounded-md font-bold shrink-0">
+                  <span className="bg-blue-500/15 text-blue-700 dark:text-blue-300 text-[11px] px-1.5 py-0.5 rounded-md font-bold shrink-0">
                     Chưa học
                   </span>
                 )}
@@ -183,7 +209,7 @@ export const PracticeView: React.FC = () => {
                 onClick={toggleImmediateAnswer}
                 className={`flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-[0.97] touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 border ${
                   showImmediateAnswer
-                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-500/25'
+                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm shadow-emerald-600/25'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border-slate-200/60 dark:border-slate-700/60'
                 }`}
                 title="Hiện sẵn đáp án đúng để học nhanh"
@@ -210,6 +236,7 @@ export const PracticeView: React.FC = () => {
               <button
                 type="button"
                 aria-expanded={false}
+                aria-label="Mở rộng bộ lọc"
                 onClick={toggleFilterCollapse}
                 className="flex items-center gap-1 p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10 transition active:scale-[0.97] touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 title="Mở rộng bộ lọc"
@@ -268,7 +295,7 @@ export const PracticeView: React.FC = () => {
                   setSelectedOptions({});
                   setCurrentIndex(0);
                 }}
-                className={`shrink-0 px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white ${
+                className={`shrink-0 min-h-[36px] px-3 py-2 rounded-xl font-bold whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 dark:focus-visible:ring-white ${
                   !practiceFilter.criticalOnly && !practiceFilter.bookmarkedOnly && practiceFilter.status === 'all'
                     ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                     : 'text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -284,10 +311,10 @@ export const PracticeView: React.FC = () => {
                   setSelectedOptions({});
                   setCurrentIndex(0);
                 }}
-                className={`shrink-0 px-3 py-1.5 rounded-xl font-bold whitespace-nowrap flex items-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+                className={`shrink-0 min-h-[36px] px-3 py-2 rounded-xl font-bold whitespace-nowrap flex items-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
                   practiceFilter.criticalOnly
                     ? 'bg-rose-600 text-white shadow-sm shadow-rose-500/25'
-                    : 'text-rose-600 dark:text-rose-400 bg-rose-50/70 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20'
+                    : 'text-rose-700 dark:text-rose-400 bg-rose-50/70 dark:bg-rose-500/10 hover:bg-rose-100 dark:hover:bg-rose-500/20'
                 }`}
               >
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -301,10 +328,10 @@ export const PracticeView: React.FC = () => {
                   setSelectedOptions({});
                   setCurrentIndex(0);
                 }}
-                className={`shrink-0 px-3 py-1.5 rounded-xl font-bold whitespace-nowrap flex items-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`shrink-0 min-h-[36px] px-3 py-2 rounded-xl font-bold whitespace-nowrap flex items-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   practiceFilter.bookmarkedOnly
-                    ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/25'
-                    : 'text-amber-600 dark:text-amber-400 bg-amber-50/70 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20'
+                    ? 'bg-amber-700 text-white shadow-sm shadow-amber-600/25'
+                    : 'text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20'
                 }`}
               >
                 <Bookmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -318,10 +345,10 @@ export const PracticeView: React.FC = () => {
                   setSelectedOptions({});
                   setCurrentIndex(0);
                 }}
-                className={`shrink-0 px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`shrink-0 min-h-[36px] px-3 py-2 rounded-xl font-bold whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   practiceFilter.status === 'review'
-                    ? 'bg-amber-600 text-white shadow-sm shadow-amber-500/25'
-                    : 'text-amber-700 dark:text-amber-400 bg-amber-50/50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20'
+                    ? 'bg-amber-700 text-white shadow-sm shadow-amber-600/25'
+                    : 'text-amber-800 dark:text-amber-300 bg-amber-50/50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20'
                 }`}
               >
                 Cần ôn lại
@@ -334,7 +361,7 @@ export const PracticeView: React.FC = () => {
                   setSelectedOptions({});
                   setCurrentIndex(0);
                 }}
-                className={`shrink-0 px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`shrink-0 min-h-[36px] px-3 py-2 rounded-xl font-bold whitespace-nowrap transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   practiceFilter.status === 'unseen'
                     ? 'bg-blue-600 text-white shadow-sm shadow-blue-500/25'
                     : 'text-slate-600 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -353,7 +380,7 @@ export const PracticeView: React.FC = () => {
                   onClick={toggleImmediateAnswer}
                   className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold transition active:scale-[0.97] touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 border ${
                     showImmediateAnswer
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-500/25'
+                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm shadow-emerald-600/25'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 border-slate-200/60 dark:border-slate-700/60'
                   }`}
                   title="Hiện sẵn đáp án đúng để học nhanh"
@@ -379,6 +406,7 @@ export const PracticeView: React.FC = () => {
               <button
                 type="button"
                 aria-expanded={true}
+                aria-label="Thu gọn bộ lọc"
                 onClick={toggleFilterCollapse}
                 className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition active:scale-[0.97] touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 title="Thu gọn bộ lọc để tập trung tối đa vào câu hỏi"
@@ -397,14 +425,18 @@ export const PracticeView: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-label={`Mục lục câu hỏi (${filteredQuestions.length} câu)`}
+          onClick={() => setShowGridDrawer(false)}
           className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
         >
-          <div className="w-full sm:max-w-2xl bg-white dark:bg-[#121826] rounded-t-3xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-2xl space-y-4 max-h-[80vh] flex flex-col">
+          <div
+            onClick={e => e.stopPropagation()}
+            className="w-full sm:max-w-2xl bg-white dark:bg-[#121826] rounded-t-3xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-2xl space-y-4 max-h-[80vh] flex flex-col"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <h4 className="font-bold text-base text-slate-900 dark:text-white">
+                <h2 className="font-bold text-base text-slate-900 dark:text-white">
                   Danh sách câu hỏi ({filteredQuestions.length} câu)
-                </h4>
+                </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Xanh lá: Thành thạo • Xanh dương: Đang học • Đỏ: Cần ôn • Xám: Chưa học
                 </p>
@@ -434,7 +466,7 @@ export const PracticeView: React.FC = () => {
                     key={q.id}
                     aria-label={`Câu ${q.questionNumber}${q.isCritical ? ' (Điểm liệt)' : ''}`}
                     onClick={() => {
-                      setCurrentIndex(idx);
+                      navigateToQuestion(idx);
                       setShowGridDrawer(false);
                     }}
                     className={`h-9 rounded-xl text-xs font-mono tabular-nums font-bold flex items-center justify-center transition-all relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${bg} ${
@@ -463,6 +495,8 @@ export const PracticeView: React.FC = () => {
             onSelectOption={handleSelectOption}
             progress={currentProgress}
             onToggleBookmark={() => toggleBookmark(currentQuestion.id)}
+            onSwipePrev={handlePrev}
+            onSwipeNext={handleNext}
             showIndex={safeIndex + 1}
             totalInList={filteredQuestions.length}
             showImmediateAnswer={showImmediateAnswer}

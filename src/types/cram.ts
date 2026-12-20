@@ -48,6 +48,7 @@ export interface CramActiveExamDraft {
   pausedAt?: string;
   totalPausedSeconds: number;
   answers: Record<string, number | undefined>;
+  flaggedQuestionIds?: string[];
   currentIndex: number;
 }
 

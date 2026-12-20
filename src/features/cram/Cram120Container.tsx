@@ -90,6 +90,15 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
     setCurrentSession(session);
   }, [session]);
 
+  useEffect(() => {
+    if (!showExitConfirm) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowExitConfirm(false);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [showExitConfirm]);
+
   const handleStageRecordAnswer = (questionId: string, selectedOptionId: number) => {
     onRecordAnswer(questionId, selectedOptionId, {
       mode: 'cram-120',
@@ -311,16 +320,16 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
       <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0c1220]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 py-3 px-3 sm:px-6 shadow-sm">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center font-black text-sm shadow-md shadow-amber-500/20 flex-shrink-0">
-              <Flame className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center font-black text-sm shadow-md shadow-amber-500/20 flex-shrink-0" aria-hidden="true">
+              <Flame className="w-4 h-4" aria-hidden="true" />
             </div>
 
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-tight">
+                <h1 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-tight">
                   Cấp Tốc 120 Phút
-                </span>
-                <span className="text-[10px] font-bold px-2 py-0.2 rounded-full bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 font-mono">
+                </h1>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-mono">
                   Giai đoạn {currentStageMeta.step}/7
                 </span>
               </div>
@@ -338,7 +347,7 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
                 ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400 animate-pulse'
                 : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200'
             }`}>
-              <Clock className="w-3.5 h-3.5" />
+              <Clock className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{currentSession.isPaused ? 'TẠM DỪNG' : timeFormatted}</span>
             </div>
 
@@ -347,12 +356,12 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
               onClick={handleTogglePause}
               title={currentSession.isPaused ? 'Tiếp tục đếm giờ' : 'Tạm dừng đếm giờ'}
               aria-label={currentSession.isPaused ? 'Tiếp tục đếm giờ' : 'Tạm dừng đếm giờ'}
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition active:scale-95"
+              className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {currentSession.isPaused ? (
-                <Play className="w-4 h-4 text-emerald-500 fill-current" />
+                <Play className="w-4 h-4 text-emerald-500 fill-current" aria-hidden="true" />
               ) : (
-                <Pause className="w-4 h-4" />
+                <Pause className="w-4 h-4" aria-hidden="true" />
               )}
             </button>
 
@@ -361,9 +370,9 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
               onClick={() => setShowExitConfirm(true)}
               title="Tùy chọn thoát"
               aria-label="Tùy chọn thoát lộ trình cấp tốc"
-              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition active:scale-95"
+              className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -382,9 +391,9 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
           <button
             type="button"
             onClick={handleTogglePause}
-            className="inline-flex items-center gap-2 bg-amber-600 hover:bg-amber-500 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md transition active:scale-95"
+            className="inline-flex items-center gap-2 min-h-[40px] bg-amber-700 hover:bg-amber-800 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2"
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
+            <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
             <span>Tiếp tục phiên học</span>
           </button>
         </div>
@@ -506,24 +515,28 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label="Tùy chọn rời khỏi lộ trình cấp tốc"
+          onClick={() => setShowExitConfirm(false)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in"
         >
-          <div className="bg-white dark:bg-[#0f1523] border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4">
+          <div
+            onClick={e => e.stopPropagation()}
+            className="bg-white dark:bg-[#0f1523] border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4"
+          >
             <div className="flex items-center justify-between">
-              <h4 className="text-base font-bold text-slate-900 dark:text-white">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white">
                 Rời Khỏi Lộ Trình Cấp Tốc?
-              </h4>
+              </h2>
               <button
                 type="button"
                 onClick={() => setShowExitConfirm(false)}
                 aria-label="Đóng hộp thoại"
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg"
+                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               Bạn có thể chọn <strong>Lưu lại và tiếp tục sau</strong> (giữ nguyên câu hỏi đang làm) hoặc <strong>Hủy bỏ lộ trình</strong> để bắt đầu mới vào lần sau.
             </p>
 
@@ -531,7 +544,7 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
               <button
                 type="button"
                 onClick={handleSafeExit}
-                className="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl shadow-sm transition"
+                className="w-full min-h-[40px] py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
               >
                 Lưu lại & Quay về Dashboard
               </button>
@@ -539,7 +552,7 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
               <button
                 type="button"
                 onClick={handleAbandon}
-                className="w-full py-2.5 px-4 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 font-bold text-xs rounded-xl hover:bg-rose-100 transition"
+                className="w-full min-h-[40px] py-2.5 px-4 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 font-bold text-xs rounded-xl hover:bg-rose-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
               >
                 Hủy bỏ lộ trình này
               </button>

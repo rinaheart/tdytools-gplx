@@ -59,12 +59,12 @@ export const FailureAnalysisStage: React.FC<FailureAnalysisStageProps> = ({
             <span className="text-[11px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-white/15">
               Phân tích đề thi #1
             </span>
-            <h3 className="text-xl sm:text-2xl font-bold">
+            <h2 className="text-xl sm:text-2xl font-bold">
               Kết Quả: {examRecord.score}/30 — {examRecord.passed ? 'ĐẠT' : 'KHÔNG ĐẠT'}
-            </h3>
+            </h2>
             {examRecord.hasCriticalMistake && (
               <div className="flex items-center gap-1.5 text-xs text-rose-300 font-bold pt-1">
-                <AlertTriangle className="w-4 h-4 text-rose-400" />
+                <AlertTriangle className="w-4 h-4 text-rose-400" aria-hidden="true" />
                 <span>Rất nguy hiểm: Đã sai câu điểm liệt trong đề thi này!</span>
               </div>
             )}
@@ -98,11 +98,11 @@ export const FailureAnalysisStage: React.FC<FailureAnalysisStageProps> = ({
       {/* Bảng phân tích chi tiết 6 nhóm */}
       <div className="bg-white dark:bg-[#121826] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm space-y-3">
         <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
-            <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-2">
+            <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
             <span>Độ Chính Xác Từng Nhóm Chủ Đề</span>
-          </h4>
-          <span className="text-xs text-slate-400 font-mono">30 câu đã thi</span>
+          </h3>
+          <span className="text-xs text-slate-600 dark:text-slate-400 font-mono">30 câu đã thi</span>
         </div>
 
         <div className="space-y-3 pt-1">
@@ -138,10 +138,10 @@ export const FailureAnalysisStage: React.FC<FailureAnalysisStageProps> = ({
         <button
           type="button"
           onClick={() => onProceedToSprint(sortedCategories.filter(c => c.accuracy < 100).map(c => c.category))}
-          className="inline-flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white px-7 py-3 rounded-xl font-bold text-xs shadow-md shadow-blue-600/25 active:scale-95 transition"
+          className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-7 py-3 rounded-xl font-bold text-xs shadow-md shadow-blue-600/25 active:scale-95 transition touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
         >
           <span>Bắt đầu Sprint Vá Điểm Yếu (25 phút)</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     </div>

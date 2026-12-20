@@ -16,6 +16,7 @@ export const ExamResultView: React.FC = () => {
 
   useEffect(() => {
     if (selectedExamResult?.passed) {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       import('canvas-confetti')
         .then(mod => {
           mod.default({
@@ -69,9 +70,9 @@ export const ExamResultView: React.FC = () => {
           )}
         </div>
 
-        <h2 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
+        <h1 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
           {selectedExamResult.passed ? 'ĐẠT SÁT HẠCH' : 'CHƯA ĐẠT'}
-        </h2>
+        </h1>
 
         {/* Reason / Formula */}
         <p className="text-sm font-semibold mt-1.5">
@@ -92,27 +93,27 @@ export const ExamResultView: React.FC = () => {
         </p>
 
         {/* Metrics Bar */}
-        <div className="grid grid-cols-4 gap-2 mt-6 pt-5 border-t border-slate-200/60 dark:border-slate-800 text-center">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-2 mt-6 pt-5 border-t border-slate-200/60 dark:border-slate-800 text-center">
           <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Điểm số</div>
+            <div className="text-xs text-slate-600 dark:text-slate-400 font-semibold">Điểm số</div>
             <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-mono tabular-nums">
               {selectedExamResult.score}/30
             </div>
           </div>
           <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Đúng</div>
-            <div className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
+            <div className="text-xs text-slate-600 dark:text-slate-400 font-semibold">Đúng</div>
+            <div className="text-xl sm:text-2xl font-black text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
               {selectedExamResult.correctCount}
             </div>
           </div>
           <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Sai / Bỏ</div>
-            <div className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400 font-mono tabular-nums">
+            <div className="text-xs text-slate-600 dark:text-slate-400 font-semibold">Sai / Bỏ</div>
+            <div className="text-xl sm:text-2xl font-black text-rose-700 dark:text-rose-400 font-mono tabular-nums">
               {selectedExamResult.incorrectCount + selectedExamResult.unansweredCount}
             </div>
           </div>
           <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Thời gian</div>
+            <div className="text-xs text-slate-600 dark:text-slate-400 font-semibold">Thời gian</div>
             <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-mono tabular-nums">
               {durationMins}:{String(durationSecs).padStart(2, '0')}
             </div>
@@ -140,9 +141,9 @@ export const ExamResultView: React.FC = () => {
 
       {/* 2. Detailed Question Review */}
       <div className="space-y-4">
-        <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+        <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
           Xem lại chi tiết 30 câu hỏi
-        </h3>
+        </h2>
 
         <div className="space-y-4">
           {selectedExamResult.questionIds.map((qid, idx) => {
@@ -165,7 +166,7 @@ export const ExamResultView: React.FC = () => {
                 <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-sm text-slate-900 dark:text-white">
-                      Câu {idx + 1} <span className="text-xs text-slate-400 font-mono tabular-nums font-normal">(Gốc: #{q.questionNumber})</span>
+                      Câu {idx + 1} <span className="text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums font-normal">(Gốc: #{q.questionNumber})</span>
                     </span>
                     {q.isCritical && (
                       <span className="inline-flex items-center gap-1 text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400 dark:border dark:border-rose-500/30">
@@ -222,8 +223,8 @@ export const ExamResultView: React.FC = () => {
                         <span>
                           <strong className="font-mono tabular-nums">{opt.id}.</strong> {opt.text}
                         </span>
-                        {isOfficialCorrect && <span className="text-emerald-600 dark:text-emerald-400 font-bold ml-2 text-xs">Đáp án đúng</span>}
-                        {isUserChosen && !isOfficialCorrect && <span className="text-rose-600 dark:text-rose-400 font-bold ml-2 text-xs">Bạn chọn</span>}
+                        {isOfficialCorrect && <span className="text-emerald-700 dark:text-emerald-400 font-bold ml-2 text-xs shrink-0">Đáp án đúng</span>}
+                        {isUserChosen && !isOfficialCorrect && <span className="text-rose-700 dark:text-rose-400 font-bold ml-2 text-xs shrink-0">Bạn chọn</span>}
                       </div>
                     );
                   })}

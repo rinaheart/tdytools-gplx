@@ -4,6 +4,7 @@ import type { CramSession } from '../../../types/cram';
 import { PRACTICE_MODE_POLICY } from '../../../types/quiz';
 import { getCramDrillQuestions } from '../../../services/cramEngine';
 import { QuestionCard } from '../../../components/QuestionCard';
+import { getOptionIndexFromKey, isShortcutBlocked, scrollToTop } from '../../../utils/quizUx';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -49,7 +50,7 @@ const STAGE_UI_CONFIG: Record<
   },
   'critical-repair': {
     bannerTitle: 'Sửa Lỗi Điểm Liệt • Củng Cố Đáp Án Chuẩn',
-    bannerColor: 'text-amber-600 dark:text-amber-400',
+    bannerColor: 'text-amber-800 dark:text-amber-400',
     barColor: 'bg-amber-500',
     Icon: BookOpen,
     emptyTitle: 'Không Có Lỗi Điểm Liệt Tồn Đọng',
@@ -67,7 +68,7 @@ const STAGE_UI_CONFIG: Record<
   },
   'final-check': {
     bannerTitle: 'Kiểm Tra An Toàn Cuối • Chốt Chặn Lỗi Tồn Đọng',
-    bannerColor: 'text-emerald-600 dark:text-emerald-400',
+    bannerColor: 'text-emerald-700 dark:text-emerald-400',
     barColor: 'bg-emerald-500',
     Icon: ShieldCheck,
     emptyTitle: 'Hàng Đợi Kiểm Tra Hoàn Toàn Sạch Sẽ',
@@ -137,6 +138,7 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
         const nextIdx = currentIndex + 1;
         setCurrentIndex(nextIdx);
         setSelectedOptionId(undefined);
+        scrollToTop('smooth');
         if (mode !== 'critical-triage') {
           onPersistSession({ stageCursor: nextIdx });
         }
@@ -213,18 +215,17 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
     advanceOrFinish(mistakeIds, answeredIds);
   }, [isAnswered, session.isPaused, advanceOrFinish, mistakeIds, answeredIds]);
 
-  // Hỗ trợ phím tắt 1..4 chọn đáp án và ArrowRight / ArrowDown / Enter chuyển câu kế tiếp trên cả 4 stage
+  // Hỗ trợ phím tắt 1..4 / A..D chọn đáp án và ArrowRight / ArrowDown / Enter chuyển câu kế tiếp trên cả 4 stage
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (session.isPaused || isTriageFinished || total === 0) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (session.isPaused || isTriageFinished || total === 0 || isShortcutBlocked(e)) return;
 
       if ((e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === 'Enter') && isAnswered) {
         e.preventDefault();
         handleManualNext();
-      } else if (!isAnswered && ['1', '2', '3', '4'].includes(e.key)) {
-        const optNum = parseInt(e.key, 10);
-        const opt = currentQ?.options.find(o => o.id === optNum);
+      } else if (!isAnswered && currentQ) {
+        const optIdx = getOptionIndexFromKey(e.key);
+        const opt = optIdx !== undefined ? currentQ.options[optIdx] : undefined;
         if (opt) {
           e.preventDefault();
           handleSelectOption(opt.id);
@@ -248,9 +249,9 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
         </div>
 
         <div className="space-y-2">
-          <h3 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <h2 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
             {config.emptyTitle}
-          </h3>
+          </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
             {config.emptyDesc}
           </p>
@@ -281,10 +282,10 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
           <button
             type="button"
             onClick={() => onCompleteStage({ mistakeIds, answeredIds })}
-            className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-7 py-3 rounded-xl font-bold text-sm shadow-md shadow-blue-600/25 active:scale-95 transition"
+            className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-7 py-3 rounded-xl font-bold text-sm shadow-md shadow-blue-600/25 active:scale-95 transition touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
           >
             <span>{config.nextStageButton}</span>
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -299,9 +300,9 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
           <CheckCircle2 className="w-8 h-8" />
         </div>
         <div className="space-y-2">
-          <h3 className="text-2xl font-bold text-slate-900 dark:text-white">
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
             {config.emptyTitle}
-          </h3>
+          </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
             {config.emptyDesc}
           </p>
@@ -309,10 +310,10 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
         <button
           type="button"
           onClick={() => onCompleteStage({ mistakeIds: [], answeredIds: [] })}
-          className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-7 py-3 rounded-xl font-bold text-sm shadow-md shadow-blue-600/25 active:scale-95 transition"
+          className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-7 py-3 rounded-xl font-bold text-sm shadow-md shadow-blue-600/25 active:scale-95 transition touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
         >
           <span>{config.nextStageButton}</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
       </div>
     );
@@ -327,9 +328,9 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
           <span>{config.bannerTitle}</span>
         </div>
         <div className="flex items-center gap-3">
-          <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-            <kbd className="px-1.5 py-0.5 text-[10px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded font-mono">1–4</kbd> chọn
-            <kbd className="px-1.5 py-0.5 text-[10px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded font-mono ml-1">→</kbd> tiếp
+          <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400">
+            <kbd className="px-1.5 py-0.5 text-[11px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded font-mono">1–4 / A–D</kbd> chọn
+            <kbd className="px-1.5 py-0.5 text-[11px] bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded font-mono ml-1">→</kbd> tiếp
           </span>
           <div className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 tabular-nums">
             Câu {currentIndex + 1} / {total}
@@ -352,6 +353,7 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
         selectedOptionId={selectedOptionId}
         onSelectOption={handleSelectOption}
         progress={progressMap.get(currentQ.id)}
+        onSwipeNext={isAnswered ? handleManualNext : undefined}
         showIndex={currentIndex + 1}
         totalInList={total}
         lockSelectionAfterAnswer={true}
@@ -363,13 +365,13 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
           <button
             type="button"
             onClick={handleManualNext}
-            className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-6 py-3 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-blue-600/20 active:scale-95 transition touch-target"
+            className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-blue-600/20 active:scale-95 transition touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
           >
             <span>{currentIndex + 1 < total ? 'Câu tiếp theo' : 'Hoàn thành giai đoạn'}</span>
-            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] bg-white/20 rounded font-mono font-normal">
+            <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[11px] bg-white/20 rounded font-mono font-normal">
               →
             </kbd>
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       )}

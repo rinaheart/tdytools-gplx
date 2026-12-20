@@ -106,7 +106,7 @@ export const Dashboard: React.FC = () => {
           <button
             type="button"
             onClick={() => setView('cram')}
-            className="bg-slate-950 text-amber-300 hover:bg-slate-900 font-bold text-xs px-5 py-2 rounded-xl shadow transition active:scale-95 flex-shrink-0"
+            className="bg-slate-950 text-amber-300 hover:bg-slate-900 font-bold text-xs px-5 py-2.5 rounded-xl shadow transition active:scale-95 flex-shrink-0 touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-1 focus-visible:ring-offset-amber-500"
           >
             Tiếp tục lộ trình ngay →
           </button>
@@ -116,20 +116,20 @@ export const Dashboard: React.FC = () => {
       {/* ─────────────────────────────────────────────────────────────
           PHÂN KHU 1: ACTION HUB (TIÊU ĐIỂM HÀNH ĐỘNG TINH GỌN)
       ───────────────────────────────────────────────────────────── */}
-      <section aria-labelledby="action-hub-heading" className="relative rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 dark:from-[#121826] dark:to-[#0f1520] text-white p-6 sm:p-8 border border-slate-700 dark:border-slate-800 shadow-sm overflow-hidden">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-3 max-w-xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 text-slate-200 border border-white/10">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
+      <section aria-labelledby="action-hub-heading" className="relative rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 dark:from-[#121826] dark:to-[#0f1520] text-white p-5 sm:p-8 border border-slate-700 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5 lg:gap-6">
+          <div className="space-y-3 max-w-xl min-w-0">
+            <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-xl sm:rounded-full text-xs font-semibold bg-white/10 text-slate-200 border border-white/10">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
               <span>{nextAction.stageTitle}</span>
-              <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-blue-500 text-white">
+              <span className="text-[11px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded bg-blue-600 text-white whitespace-nowrap">
                 {nextAction.badge}
               </span>
             </div>
 
-            <h2 id="action-hub-heading" className="text-xl sm:text-2xl font-bold tracking-tight text-white leading-snug">
+            <h1 id="action-hub-heading" className="text-xl sm:text-2xl font-bold tracking-tight text-white leading-snug">
               {nextAction.actionText}
-            </h2>
+            </h1>
 
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-normal">
               Lộ trình thông minh tối ưu xác suất đỗ: Tập trung triệt tiêu rủi ro câu điểm liệt và củng cố phản xạ đề thi 30 câu chuẩn quy chế Cục CSGT.
@@ -163,23 +163,23 @@ export const Dashboard: React.FC = () => {
       {/* ─────────────────────────────────────────────────────────────
           FAST-TRACK: THẺ ÔN CẤP TỐC 120 PHÚT (EMERGENCY / FAST TRACK)
       ───────────────────────────────────────────────────────────── */}
-      <section aria-label="Lộ trình cấp tốc 120 phút" className="rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent border border-amber-500/30 dark:border-amber-500/20 p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center font-black shadow-md shadow-amber-500/25 flex-shrink-0">
-            <Flame className="w-6 h-6" />
+      <section aria-label="Lộ trình cấp tốc 120 phút" className="rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent border border-amber-500/30 dark:border-amber-500/20 p-5 sm:p-6 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-4 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white flex items-center justify-center font-black shadow-md shadow-amber-500/25 flex-shrink-0" aria-hidden="true">
+            <Flame className="w-6 h-6" aria-hidden="true" />
           </div>
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-black uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                ⚡ LỘ TRÌNH CẤP TỐC 120 PHÚT (CRAM-120)
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-black uppercase tracking-wider text-amber-800 dark:text-amber-400">
+                LỘ TRÌNH CẤP TỐC 120 PHÚT (CRAM-120)
               </span>
-              <span className="text-[10px] font-bold px-2 py-0.2 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300 font-mono">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-300 font-mono whitespace-nowrap">
                 Cứu nguy sát giờ thi
               </span>
             </div>
-            <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
               Tối Đa Xác Suất Đỗ Trong Đúng 120 Phút
-            </h3>
+            </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl">
               Không học lan man 600 câu. Tập trung 100% vào: <strong>Chẩn đoán 60 câu điểm liệt</strong> • <strong>Vá đúng điểm yếu</strong> • <strong>2 bài thi thử mô phỏng đề thật</strong>.
             </p>
@@ -189,9 +189,9 @@ export const Dashboard: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowCramIntro(true)}
-          className="inline-flex items-center gap-2 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white px-6 py-3 rounded-xl font-bold text-xs shadow-md shadow-orange-500/20 active:scale-95 transition flex-shrink-0"
+          className="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-amber-700 to-orange-700 hover:from-amber-600 hover:to-orange-600 text-white px-6 py-3 rounded-xl font-bold text-xs shadow-md shadow-orange-500/20 active:scale-95 transition flex-shrink-0 touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2"
         >
-          <Zap className="w-4 h-4 fill-current" />
+          <Zap className="w-4 h-4 fill-current" aria-hidden="true" />
           <span>Bắt đầu ôn 120 phút</span>
         </button>
       </section>
@@ -211,30 +211,30 @@ export const Dashboard: React.FC = () => {
           PHÂN KHU 2: UNIFIED COMPACT METRICS (BĂNG ĐO LƯỜNG TIẾN ĐỘ)
       ───────────────────────────────────────────────────────────── */}
       <section aria-label="Báo cáo tiến độ tổng hợp" className="bg-white dark:bg-[#121826] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm p-4 sm:p-5">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 divide-y md:divide-y-0 md:divide-x divide-slate-100 dark:divide-slate-800">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 lg:gap-0 lg:divide-x divide-slate-100 dark:divide-slate-800">
           {/* KPI 1: Sẵn sàng thi */}
-          <div className="pt-2 md:pt-0 md:px-3 first:pt-0 first:px-0">
-            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold mb-1">
+          <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 lg:bg-transparent lg:dark:bg-transparent lg:rounded-none lg:p-0 lg:px-4 first:lg:pl-0 last:lg:pr-0">
+            <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 text-xs font-semibold mb-1">
               <span>Sẵn sàng thi</span>
-              <Target className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              <Target className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-mono tabular-nums">
                 {readiness.score}%
               </span>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 whitespace-nowrap">
                 {readiness.rating}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 truncate">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5 truncate">
               {examHistory.length === 0 ? (
-                <span className="text-slate-400 dark:text-slate-500 font-medium">Chưa có bài thi thử</span>
+                <span className="text-slate-600 dark:text-slate-400 font-medium">Chưa có bài thi thử</span>
               ) : readiness.recentCriticalMistakes === 0 ? (
-                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                   ✓ {Math.min(examHistory.length, 5)} đề gần nhất an toàn
                 </span>
               ) : (
-                <span className="text-rose-600 dark:text-rose-400 font-medium">
+                <span className="text-rose-700 dark:text-rose-400 font-medium">
                   {readiness.recentCriticalMistakes} đề dính câu liệt
                 </span>
               )}
@@ -242,97 +242,79 @@ export const Dashboard: React.FC = () => {
           </div>
 
           {/* KPI 2: Điểm liệt */}
-          <div
-            role="button"
-            tabIndex={0}
+          <button
+            type="button"
             onClick={() => {
               setPracticeFilter({ status: 'all', criticalOnly: true });
               setView('practice');
             }}
-            onKeyDown={e => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                setPracticeFilter({ status: 'all', criticalOnly: true });
-                setView('practice');
-              }
-            }}
-            className="pt-2 md:pt-0 md:px-3 cursor-pointer group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+            className="text-left w-full p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 lg:bg-transparent lg:dark:bg-transparent lg:rounded-none lg:p-0 lg:px-4 first:lg:pl-0 last:lg:pr-0 cursor-pointer group hover:bg-slate-100/70 dark:hover:bg-slate-800/40 lg:hover:bg-transparent lg:dark:hover:bg-transparent transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
           >
-            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold mb-1">
-              <span className="group-hover:text-rose-600 dark:group-hover:text-rose-400 transition">60 Câu điểm liệt</span>
-              <ShieldAlert className="w-3.5 h-3.5 text-rose-500" aria-hidden="true" />
+            <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 text-xs font-semibold mb-1">
+              <span className="group-hover:text-rose-700 dark:group-hover:text-rose-400 transition">60 Câu điểm liệt</span>
+              <ShieldAlert className="w-3.5 h-3.5 text-rose-500 shrink-0" aria-hidden="true" />
             </div>
             <div className="flex items-baseline gap-1">
               <span className="text-2xl sm:text-3xl font-black text-rose-600 dark:text-rose-400 font-mono tabular-nums">
                 {criticalMasteredCount}
               </span>
-              <span className="text-slate-400 text-sm font-medium font-mono">/60 câu</span>
+              <span className="text-slate-600 dark:text-slate-400 text-sm font-medium font-mono whitespace-nowrap">/60 câu</span>
             </div>
-            <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden mt-2" aria-hidden="true">
+            <div className="w-full bg-slate-200/70 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden mt-2" aria-hidden="true">
               <div
                 className="bg-rose-500 h-full rounded-full transition-all duration-500"
                 style={{ width: `${(criticalMasteredCount / 60) * 100}%` }}
               ></div>
             </div>
-          </div>
+          </button>
 
           {/* KPI 3: Ngân hàng 600 câu */}
-          <div
-            role="button"
-            tabIndex={0}
+          <button
+            type="button"
             onClick={() => {
               setPracticeFilter({ status: 'all' });
               setView('practice');
             }}
-            onKeyDown={e => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                setPracticeFilter({ status: 'all' });
-                setView('practice');
-              }
-            }}
-            className="pt-2 md:pt-0 md:px-3 cursor-pointer group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="text-left w-full p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 lg:bg-transparent lg:dark:bg-transparent lg:rounded-none lg:p-0 lg:px-4 first:lg:pl-0 last:lg:pr-0 cursor-pointer group hover:bg-slate-100/70 dark:hover:bg-slate-800/40 lg:hover:bg-transparent lg:dark:hover:bg-transparent transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
-            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold mb-1">
+            <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 text-xs font-semibold mb-1">
               <span className="group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">Tiến độ 600 câu</span>
-              <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+              <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
             </div>
-            <div className="flex items-baseline gap-1">
+            <div className="flex flex-wrap items-baseline gap-1">
               <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-mono tabular-nums">
                 {attemptedCount}
               </span>
-              <span className="text-slate-400 text-sm font-medium font-mono">/600</span>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 ml-1">
+              <span className="text-slate-600 dark:text-slate-400 text-sm font-medium font-mono">/600</span>
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 ml-0.5 whitespace-nowrap">
                 ({masteredCount} vững)
               </span>
             </div>
-            <div className="w-full bg-slate-100 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden mt-2" aria-hidden="true">
+            <div className="w-full bg-slate-200/70 dark:bg-slate-800 h-1.5 rounded-full overflow-hidden mt-2" aria-hidden="true">
               <div
                 className="bg-emerald-500 h-full rounded-full transition-all duration-500"
                 style={{ width: `${(masteredCount / totalQuestions) * 100}%` }}
               ></div>
             </div>
-          </div>
+          </button>
 
           {/* KPI 4: Lịch sử thi thử */}
-          <div
-            role="button"
-            tabIndex={0}
+          <button
+            type="button"
             onClick={() => setView('fixed-exams')}
-            onKeyDown={e => {
-              if (e.key === 'Enter' || e.key === ' ') setView('fixed-exams');
-            }}
-            className="pt-2 md:pt-0 md:px-3 cursor-pointer group rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="text-left w-full p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 lg:bg-transparent lg:dark:bg-transparent lg:rounded-none lg:p-0 lg:px-4 first:lg:pl-0 last:lg:pr-0 cursor-pointer group hover:bg-slate-100/70 dark:hover:bg-slate-800/40 lg:hover:bg-transparent lg:dark:hover:bg-transparent transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
-            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 text-xs font-semibold mb-1">
+            <div className="flex items-center justify-between text-slate-600 dark:text-slate-400 text-xs font-semibold mb-1">
               <span className="group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">Thi thử đã làm</span>
-              <History className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <History className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
             </div>
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-1.5">
               <span className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white font-mono tabular-nums">
                 {examHistory.filter(e => e.passed).length}
               </span>
-              <span className="text-slate-400 text-sm font-medium font-mono">/{examHistory.length} đề đạt</span>
+              <span className="text-slate-600 dark:text-slate-400 text-sm font-medium font-mono whitespace-nowrap">/{examHistory.length} đề đạt</span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">
+            <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5">
               Tỷ lệ đỗ:{' '}
               <strong className="text-slate-800 dark:text-slate-200 font-mono">
                 {examHistory.length > 0
@@ -340,7 +322,7 @@ export const Dashboard: React.FC = () => {
                   : 'Chưa thi'}
               </strong>
             </p>
-          </div>
+          </button>
         </div>
       </section>
 
@@ -350,13 +332,13 @@ export const Dashboard: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Module A: 6 Chương sát hạch chính thức (7 Cột) */}
         <section aria-labelledby="chapters-heading" className="lg:col-span-7 bg-white dark:bg-[#121826] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm">
-          <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100 dark:border-slate-800/80">
-            <div>
-              <h3 id="chapters-heading" className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100 dark:border-slate-800/80">
+            <div className="min-w-0">
+              <h2 id="chapters-heading" className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
                 <span>6 Chương Lý Thuyết Sát Hạch</span>
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 Nội dung chuẩn hóa từ tài liệu Cục CSGT (CV 2262/CSGT-P5)
               </p>
             </div>
@@ -366,7 +348,7 @@ export const Dashboard: React.FC = () => {
                 setPracticeFilter({ status: 'all' });
                 setView('practice');
               }}
-              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded p-1"
             >
               <span>Xem tất cả</span>
               <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -391,10 +373,10 @@ export const Dashboard: React.FC = () => {
                       {ch.id}
                     </span>
                     <div className="min-w-0">
-                      <h4 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
+                      <h3 className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
                         {ch.name}
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                      </h3>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
                         Câu {ch.fromQuestion}–{ch.toQuestion} ({ch.totalQuestions} câu)
                       </p>
                     </div>
@@ -405,11 +387,11 @@ export const Dashboard: React.FC = () => {
                       <span className="text-xs font-bold font-mono tabular-nums text-slate-800 dark:text-slate-200">
                         {percent}%
                       </span>
-                      <span className="text-[10px] text-slate-400 block font-mono tabular-nums">
+                      <span className="text-[11px] text-slate-600 dark:text-slate-400 block font-mono tabular-nums">
                         {chMastered}/{ch.totalQuestions}
                       </span>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
+                    <ChevronRight className="w-4 h-4 text-slate-500 dark:text-slate-400 group-hover:translate-x-0.5 transition-transform" aria-hidden="true" />
                   </div>
                 </button>
               );
@@ -420,11 +402,11 @@ export const Dashboard: React.FC = () => {
         {/* Module B: Chế độ Luyện đề & Ôn tập (5 Cột) */}
         <section aria-labelledby="exam-modes-heading" className="lg:col-span-5 bg-white dark:bg-[#121826] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
           <div className="pb-3 border-b border-slate-100 dark:border-slate-800/80">
-            <h3 id="exam-modes-heading" className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Award className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+            <h2 id="exam-modes-heading" className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Award className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
               <span>Phòng Thi & Ôn Tập Câu Sai</span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            </h2>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
               Cấu trúc Blueprint 30 câu: Đạt ≥27/30 & Không sai câu điểm liệt
             </p>
           </div>
@@ -436,18 +418,18 @@ export const Dashboard: React.FC = () => {
               onClick={() => setView('fixed-exams')}
               className="w-full text-left p-4 rounded-xl border border-slate-200/70 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition group active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  <Award className="w-4 h-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Award className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
                     18 Đề Mẫu Chuẩn Hạng B
-                  </h4>
+                  </h3>
                 </div>
-                <span className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                <span className="text-xs font-mono font-bold text-blue-600 dark:text-blue-400 tabular-nums shrink-0 whitespace-nowrap">
                   {fixedHistoryCount}/18 đề
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 18 đề thi cố định sinh từ Blueprint chuẩn với thuật toán seeded RNG.
               </p>
             </button>
@@ -458,18 +440,18 @@ export const Dashboard: React.FC = () => {
               onClick={startRandomExam}
               className="w-full text-left p-4 rounded-xl border border-slate-200/70 dark:border-slate-800 hover:border-blue-500 dark:hover:border-blue-500 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition group active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  <Flame className="w-4 h-4 text-amber-500" aria-hidden="true" />
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Flame className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
                     Đề Thi Thử Ngẫu Nhiên
-                  </h4>
+                  </h3>
                 </div>
-                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 shrink-0 whitespace-nowrap">
                   20 phút
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Sinh đề ngẫu nhiên chuẩn cấu trúc 30 câu. Mục tiêu: Giữ streak 5 đề đỗ liên tiếp.
               </p>
             </button>
@@ -480,24 +462,24 @@ export const Dashboard: React.FC = () => {
               onClick={() => setView('review')}
               className="w-full text-left p-4 rounded-xl border border-slate-200/70 dark:border-slate-800 hover:border-rose-400 dark:hover:border-rose-500 hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition group active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
             >
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  <RotateCcw className="w-4 h-4 text-rose-500" aria-hidden="true" />
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-rose-600 dark:group-hover:text-rose-400 transition">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2 min-w-0">
+                  <RotateCcw className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white group-hover:text-rose-700 dark:group-hover:text-rose-400 transition">
                     Danh Sách Câu Sai & Điểm Liệt
-                  </h4>
+                  </h3>
                 </div>
                 {reviewCount > 0 ? (
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 font-mono tabular-nums">
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-400 font-mono tabular-nums shrink-0 whitespace-nowrap">
                     {reviewCount} câu
                   </span>
                 ) : (
-                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 whitespace-nowrap">
                     Sạch hàng đợi
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-600 dark:text-slate-400">
                 Tự động gom các câu từng làm sai hoặc chưa vững theo thuật toán Spaced Learning.
               </p>
             </button>

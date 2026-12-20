@@ -45,9 +45,12 @@ export const AppContent: React.FC = () => {
 
       <div className="flex-1 flex flex-col min-w-0 min-h-screen">
         {activeSession && currentView !== 'exam' && currentView !== 'cram' && (
-          <div className="bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 px-4 py-2 text-xs sm:text-sm font-semibold flex items-center justify-between shadow-sm">
-            <div className="flex items-center gap-2 truncate">
-              <span className="relative flex h-2 w-2 flex-shrink-0">
+          <aside
+            aria-label="Thông báo bài thi đang làm dở"
+            className="bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 px-4 py-2 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 shadow-sm"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="relative flex h-2 w-2 flex-shrink-0" aria-hidden="true">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-slate-950 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-slate-950"></span>
               </span>
@@ -57,19 +60,21 @@ export const AppContent: React.FC = () => {
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
               <button
+                type="button"
                 onClick={resumeExamSession}
-                className="bg-slate-950 text-amber-300 text-xs px-3 py-1 rounded-lg font-bold hover:bg-slate-900 active:scale-95 transition"
+                className="bg-slate-950 text-amber-300 text-xs min-h-[32px] px-3 py-1.5 rounded-lg font-bold hover:bg-slate-900 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-1 focus-visible:ring-offset-amber-500"
               >
                 Tiếp tục làm bài
               </button>
               <button
+                type="button"
                 onClick={cancelActiveSession}
-                className="text-xs text-slate-900 hover:text-white underline font-medium px-1"
+                className="min-h-[32px] min-w-[44px] px-2.5 py-1 rounded-lg text-xs text-slate-950 hover:bg-slate-950/15 underline font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950"
               >
                 Hủy
               </button>
             </div>
-          </div>
+          </aside>
         )}
 
         <main
@@ -78,7 +83,9 @@ export const AppContent: React.FC = () => {
           className={`flex-1 w-full mx-auto safe-area-bottom focus:outline-none ${
             currentView === 'cram'
               ? 'p-0'
-              : 'max-w-5xl px-2 sm:px-6 lg:px-8 py-2.5 sm:py-5 pb-16 sm:pb-24 md:pb-8'
+              : currentView === 'exam'
+                ? 'max-w-5xl px-2 sm:px-6 lg:px-8 py-2.5 sm:py-5 pb-10 md:pb-8'
+                : 'max-w-5xl px-2 sm:px-6 lg:px-8 py-2.5 sm:py-5 pb-24 md:pb-8'
           }`}
         >
           {currentView === 'dashboard' && <Dashboard />}

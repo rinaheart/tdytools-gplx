@@ -40,9 +40,9 @@ export const FixedExamsView: React.FC<FixedExamsViewProps> = ({ onBack }) => {
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 bg-white dark:bg-[#121826] border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 rounded-xl shadow-sm transition active:scale-95 touch-target"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 bg-white dark:bg-[#121826] border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 rounded-xl shadow-sm transition active:scale-95 touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           <span>Quay lại chọn chế độ thi</span>
         </button>
       )}
@@ -55,9 +55,9 @@ export const FixedExamsView: React.FC<FixedExamsViewProps> = ({ onBack }) => {
             <span>18 Bộ Đề Mẫu Chuẩn Hạng B</span>
           </div>
 
-          <h2 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white">
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white">
             18 Đề Mẫu Sát Hạch Chuẩn Mực
-          </h2>
+          </h1>
 
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl font-normal leading-relaxed">
             Các bộ đề được sinh từ Blueprint Hạng B 30 câu (1 điểm liệt + 8 quy tắc + 1 văn hóa + 1 kỹ thuật + 1 sửa chữa + 9 biển báo + 9 sa hình) bằng thuật toán số ngẫu nhiên có hạt giống, đảm bảo độ bao phủ ngân hàng đề thi.
@@ -85,7 +85,7 @@ export const FixedExamsView: React.FC<FixedExamsViewProps> = ({ onBack }) => {
       </div>
 
       {/* Grid of 18 exams */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-4">
         {examItems.map((num) => {
           const pastRecord = fixedHistoryMap.get(num);
 
@@ -122,9 +122,9 @@ export const FixedExamsView: React.FC<FixedExamsViewProps> = ({ onBack }) => {
                   )}
                 </div>
 
-                <h4 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
+                <h2 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">
                   Đề luyện số {num}
-                </h4>
+                </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                   {pastRecord
                     ? `Đã làm • Điểm cao nhất: ${pastRecord.score}/30`

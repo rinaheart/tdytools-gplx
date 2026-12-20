@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { Question, ExamModePolicy, UserProgressItem } from '../types/quiz';
-import { Bookmark, Check, X, AlertTriangle, Maximize2 } from 'lucide-react';
+import { Bookmark, Check, X, AlertTriangle, Maximize2, Flag } from 'lucide-react';
+import { detectHorizontalSwipe } from '../utils/quizUx';
 
 interface QuestionCardProps {
   question: Question;
@@ -9,6 +10,10 @@ interface QuestionCardProps {
   onSelectOption: (optionId: number) => void;
   progress?: UserProgressItem;
   onToggleBookmark?: () => void;
+  isFlagged?: boolean;
+  onToggleFlag?: () => void;
+  onSwipePrev?: () => void;
+  onSwipeNext?: () => void;
   showIndex?: number;
   totalInList?: number;
   showImmediateAnswer?: boolean;
@@ -22,12 +27,54 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onSelectOption,
   progress,
   onToggleBookmark,
+  isFlagged = false,
+  onToggleFlag,
+  onSwipePrev,
+  onSwipeNext,
   showIndex,
   totalInList,
   showImmediateAnswer = false,
   lockSelectionAfterAnswer = false
 }) => {
   const [isZoomed, setIsZoomed] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number; ignore: boolean } | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isZoomed || (!onSwipePrev && !onSwipeNext) || e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    const ignore = Boolean(target?.closest('table, pre, code, input, textarea, [data-no-swipe]'));
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      ignore
+    };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || start.ignore || isZoomed || e.changedTouches.length !== 1) return;
+    const dir = detectHorizontalSwipe(
+      start.x,
+      start.y,
+      e.changedTouches[0].clientX,
+      e.changedTouches[0].clientY
+    );
+    if (dir === 'next') onSwipeNext?.();
+    else if (dir === 'prev') onSwipePrev?.();
+  };
+
+  useEffect(() => {
+    if (!isZoomed) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsZoomed(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isZoomed]);
+
   const isAnswered = selectedOptionId !== undefined;
   const isBookmarked = progress?.isBookmarked || false;
   const isLocked = lockSelectionAfterAnswer && isAnswered;
@@ -64,26 +111,30 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       if (isSelected && optId !== correctOption?.id) {
         return 'border-rose-500 bg-rose-50/90 dark:bg-rose-500/15 text-rose-950 dark:text-rose-100 ring-2 ring-rose-500/40 shadow-sm';
       }
-      return 'border-slate-200 dark:border-slate-800/60 opacity-60 text-slate-500 dark:text-slate-400 dark:bg-slate-900/20';
+      return 'border-slate-200 dark:border-slate-800/60 bg-slate-50/50 dark:bg-slate-900/30 text-slate-600 dark:text-slate-400';
     }
 
     return 'border-slate-200/90 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-900/50 text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/50 dark:hover:bg-slate-800/50';
   };
 
   return (
-    <div className="bg-white dark:bg-[#121826] rounded-2xl p-3.5 sm:p-6 shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
+    <div
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+      className="bg-white dark:bg-[#121826] rounded-2xl p-3.5 sm:p-6 shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors"
+    >
       {/* Top Header Information */}
       <div className="flex items-center justify-between gap-2 mb-3 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0">
           <span className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tracking-tight shrink-0">
             {showIndex !== undefined ? `Câu ${showIndex}` : `Câu ${question.questionNumber}`}
             {totalInList !== undefined && (
-              <span className="text-slate-400 dark:text-slate-500 font-normal text-[11px] sm:text-xs ml-0.5 font-mono tabular-nums">
+              <span className="text-slate-600 dark:text-slate-400 font-normal text-[11px] sm:text-xs ml-0.5 font-mono tabular-nums">
                 /{totalInList}
               </span>
             )}
             {showIndex !== undefined && policy.showExplanation && (
-              <span className="text-slate-400 dark:text-slate-500 font-normal text-[11px] ml-1.5 font-mono tabular-nums">
+              <span className="text-slate-600 dark:text-slate-400 font-normal text-[11px] ml-1.5 font-mono tabular-nums">
                 (#{question.questionNumber})
               </span>
             )}
@@ -105,34 +156,55 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           </span>
 
           {progress && progress.status === 'mastered' && (
-            <span className="text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-lg font-semibold bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 shrink-0">
+            <span className="text-[11px] px-1.5 sm:px-2 py-0.5 rounded-lg font-semibold bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 shrink-0">
               ✓ Thành thạo
             </span>
           )}
         </div>
 
-        {onToggleBookmark && (
-          <button
-            type="button"
-            onClick={onToggleBookmark}
-            className={`p-1.5 sm:p-2 rounded-xl transition active:scale-90 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-              isBookmarked
-                ? 'text-amber-500 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30'
-                : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80'
-            }`}
-            title={isBookmarked ? 'Bỏ đánh dấu câu hỏi' : 'Lưu câu hỏi này để ôn sau'}
-            aria-label={isBookmarked ? 'Bỏ đánh dấu câu hỏi này' : 'Đánh dấu câu hỏi này'}
-            aria-pressed={isBookmarked}
-          >
-            <Bookmark className={`w-4 h-4 sm:w-5 sm:h-5 ${isBookmarked ? 'fill-current' : ''}`} aria-hidden="true" />
-          </button>
+        {(onToggleFlag || onToggleBookmark) && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleFlag && (
+              <button
+                type="button"
+                onClick={onToggleFlag}
+                aria-pressed={isFlagged}
+                title={isFlagged ? 'Bỏ gắn cờ xem lại (Phím F)' : 'Gắn cờ xem lại (Phím F)'}
+                className={`inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold transition active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  isFlagged
+                    ? 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40'
+                    : 'text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                }`}
+              >
+                <Flag className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isFlagged ? 'fill-current' : ''}`} aria-hidden="true" />
+                <span className="whitespace-nowrap">{isFlagged ? 'Đã gắn cờ' : 'Xem lại'}</span>
+              </button>
+            )}
+
+            {onToggleBookmark && (
+              <button
+                type="button"
+                onClick={onToggleBookmark}
+                className={`p-2 min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl transition active:scale-90 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  isBookmarked
+                    ? 'text-amber-600 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                }`}
+                title={isBookmarked ? 'Bỏ đánh dấu câu hỏi' : 'Lưu câu hỏi này để ôn sau'}
+                aria-label={isBookmarked ? 'Bỏ đánh dấu câu hỏi này' : 'Đánh dấu câu hỏi này'}
+                aria-pressed={isBookmarked}
+              >
+                <Bookmark className={`w-4 h-4 sm:w-5 sm:h-5 ${isBookmarked ? 'fill-current' : ''}`} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         )}
       </div>
 
       {/* Question Content */}
-      <h3 className="text-sm sm:text-lg font-semibold text-slate-900 dark:text-slate-100 leading-snug sm:leading-relaxed tracking-tight mb-3 sm:mb-5">
+      <h2 className="text-sm sm:text-lg font-semibold text-slate-900 dark:text-slate-100 leading-snug sm:leading-relaxed tracking-tight mb-3 sm:mb-5">
         {question.content}
-      </h3>
+      </h2>
 
       {/* Image if any */}
       {imgSrc && (
@@ -166,12 +238,12 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
           onClick={() => setIsZoomed(false)}
         >
-          <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center">
+          <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center" onClick={e => e.stopPropagation()}>
             <button
               type="button"
               aria-label="Đóng ảnh phóng to"
               onClick={() => setIsZoomed(false)}
-              className="absolute -top-12 right-0 p-2 text-white/80 hover:text-white bg-white/10 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="absolute -top-12 right-0 p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-white/90 hover:text-white bg-white/15 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <X className="w-6 h-6" aria-hidden="true" />
             </button>
@@ -237,18 +309,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         <div className="mt-4 sm:mt-5 p-3.5 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 text-sm animate-slide-up space-y-1.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             {selectedOptionId === correctOption?.id ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold text-xs sm:text-sm">
+              <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-bold text-xs sm:text-sm">
                 <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Chính xác! Đáp án số {correctOption?.id}</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400 font-bold text-xs sm:text-sm">
+              <span className="inline-flex items-center gap-1.5 text-rose-700 dark:text-rose-400 font-bold text-xs sm:text-sm">
                 <X className="w-4 h-4 shrink-0" aria-hidden="true" />
                 <span>Chưa đúng — Đáp án đúng là phương án số {correctOption?.id}</span>
               </span>
             )}
 
-            <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+            <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
               Chương {question.chapterId} • Trang {question.source.page} (CV 2262/CSGT-P5)
             </span>
           </div>

@@ -106,6 +106,7 @@ export interface ActiveExamSession {
   startedAt: string;
   allocatedDurationSeconds: number;
   answers: Record<string, number | undefined>;
+  flaggedQuestionIds?: string[];
   isSubmitted: boolean;
 }
 

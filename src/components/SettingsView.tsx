@@ -45,9 +45,9 @@ export const SettingsView: React.FC = () => {
     <div className="max-w-3xl mx-auto space-y-6 pb-24 animate-fade-in">
       {/* Title */}
       <div>
-        <h2 className="text-2xl font-black text-slate-900 dark:text-white">
+        <h1 className="text-2xl font-black text-slate-900 dark:text-white">
           Cài Đặt & Quản Lý Dữ Liệu
-        </h2>
+        </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
           Lưu trữ ngoại tuyến Offline-First an toàn trên trình duyệt (IndexedDB Dexie)
         </p>
@@ -55,10 +55,10 @@ export const SettingsView: React.FC = () => {
 
       {/* 1. Backup & Restore Section */}
       <div className="bg-white dark:bg-[#121826] p-6 sm:p-7 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
-        <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-          <Shield className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+        <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+          <Shield className="w-5 h-5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
           <span>Sao lưu & Phục hồi dữ liệu (Backup / Restore)</span>
-        </h3>
+        </h2>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
           Xuất toàn bộ tiến độ học, điểm thành thạo và lịch sử thi thử thành file JSON chuẩn (hỗ trợ v2 và tương thích ngược v1). Bạn có thể mang sang thiết bị khác hoặc lưu trữ an toàn.
         </p>
@@ -109,10 +109,10 @@ export const SettingsView: React.FC = () => {
 
       {/* 2. System Legal References */}
       <div className="bg-white dark:bg-[#121826] p-6 sm:p-7 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
-        <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+        <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
           <span>Căn Cứ Pháp Lý & Hồ Sơ Đề Thi</span>
-        </h3>
+        </h2>
 
         <div className="space-y-3 text-xs text-slate-600 dark:text-slate-400">
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-1.5">
@@ -138,10 +138,10 @@ export const SettingsView: React.FC = () => {
 
       {/* 3. Danger Zone: Reset Data */}
       <div className="bg-white dark:bg-[#121826] p-6 sm:p-7 rounded-2xl border border-rose-200 dark:border-rose-950/60 shadow-sm space-y-4">
-        <h3 className="text-base font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2">
+        <h2 className="text-base font-bold text-rose-700 dark:text-rose-400 flex items-center gap-2">
           <AlertTriangle className="w-5 h-5" aria-hidden="true" />
           <span>Vùng nguy hiểm</span>
-        </h3>
+        </h2>
         <p className="text-xs text-slate-500 dark:text-slate-400">
           Xóa toàn bộ tiến độ làm bài (<span className="font-mono tabular-nums">{progressMap.size}</span> câu đã ghi nhận) và <span className="font-mono tabular-nums">{examHistory.length}</span> bài thi thử trong trình duyệt.
         </p>
@@ -167,14 +167,14 @@ export const SettingsView: React.FC = () => {
                   await resetAllProgress();
                   setShowResetConfirm(false);
                 }}
-                className="bg-rose-600 text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-rose-700 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                className="min-h-[40px] bg-rose-600 text-white px-4 py-2 rounded-xl text-xs font-bold hover:bg-rose-700 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
               >
                 Xác nhận xóa hết
               </button>
               <button
                 type="button"
                 onClick={() => setShowResetConfirm(false)}
-                className="bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-4 py-2 rounded-xl text-xs font-semibold hover:bg-slate-300 dark:hover:bg-slate-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+                className="min-h-[40px] bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-4 py-2 rounded-xl text-xs font-semibold hover:bg-slate-300 dark:hover:bg-slate-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
               >
                 Hủy
               </button>

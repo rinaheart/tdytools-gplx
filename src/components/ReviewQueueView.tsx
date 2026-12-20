@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { getQuestionsNeedingReview, calculateReviewPriorityScore } from '../services/learningEngine';
 import { QuestionCard } from './QuestionCard';
 import { PRACTICE_MODE_POLICY } from '../types/quiz';
+import { getOptionIndexFromKey, isShortcutBlocked, scrollToTop } from '../utils/quizUx';
 import {
   AlertTriangle,
   ChevronLeft,
@@ -46,6 +47,7 @@ export const ReviewQueueView: React.FC = () => {
     setSelectedAnswers({});
     setCurrentPracticeIndex(startIndex);
     setActiveTab('practice');
+    scrollToTop('smooth');
   };
 
   const activePracticeQuestions = useMemo(() => {
@@ -60,17 +62,28 @@ export const ReviewQueueView: React.FC = () => {
   useEffect(() => {
     if (activeTab !== 'practice') return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (isShortcutBlocked(e)) return;
       if (e.key === 'ArrowRight') {
-        setCurrentPracticeIndex(prev => Math.min(activePracticeQuestions.length - 1, prev + 1));
+        e.preventDefault();
+        setCurrentPracticeIndex(prev => {
+          const next = Math.min(activePracticeQuestions.length - 1, prev + 1);
+          if (next !== prev) scrollToTop('smooth');
+          return next;
+        });
       } else if (e.key === 'ArrowLeft') {
-        setCurrentPracticeIndex(prev => Math.max(0, prev - 1));
-      } else if (currentQuestion && ['1', '2', '3', '4'].includes(e.key)) {
-        const optNum = parseInt(e.key, 10);
-        if (currentQuestion.options.some(o => o.id === optNum) && selectedAnswers[currentQuestion.id] === undefined) {
+        e.preventDefault();
+        setCurrentPracticeIndex(prev => {
+          const next = Math.max(0, prev - 1);
+          if (next !== prev) scrollToTop('smooth');
+          return next;
+        });
+      } else if (currentQuestion) {
+        const optIdx = getOptionIndexFromKey(e.key);
+        if (optIdx !== undefined && currentQuestion.options[optIdx] && selectedAnswers[currentQuestion.id] === undefined) {
           e.preventDefault();
-          setSelectedAnswers(prev => ({ ...prev, [currentQuestion.id]: optNum }));
-          answerQuestion(currentQuestion.id, optNum, { mode: 'critical-review' });
+          const optId = currentQuestion.options[optIdx].id;
+          setSelectedAnswers(prev => ({ ...prev, [currentQuestion.id]: optId }));
+          answerQuestion(currentQuestion.id, optId, { mode: 'critical-review' });
         }
       }
     };
@@ -88,9 +101,9 @@ export const ReviewQueueView: React.FC = () => {
               <Zap className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
               <span>Chống trượt điểm liệt</span>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
               Danh Sách Câu Sai & Cần Ôn Tập
-            </h2>
+            </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-xl font-normal leading-relaxed">
               Tự động gom các câu trả lời sai và các câu điểm liệt đã làm nhưng chưa đạt ngưỡng 2 lần đúng liên tiếp.
             </p>
@@ -144,10 +157,10 @@ export const ReviewQueueView: React.FC = () => {
           type="button"
           aria-pressed={includeUnseenCritical}
           onClick={() => setIncludeUnseenCritical(prev => !prev)}
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+          className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
             includeUnseenCritical
               ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-              : 'bg-white dark:bg-[#121826] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+              : 'bg-white dark:bg-[#121826] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
           }`}
         >
           <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
@@ -176,13 +189,13 @@ export const ReviewQueueView: React.FC = () => {
                         Câu {question.questionNumber}
                       </span>
                       {question.isCritical && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400 dark:border dark:border-rose-500/30 flex items-center gap-1">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full font-bold bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-400 dark:border dark:border-rose-500/30 flex items-center gap-1">
                           <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                           Điểm liệt
                         </span>
                       )}
                       {progress?.status === 'review' && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400 dark:border dark:border-amber-500/30">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300 dark:border dark:border-amber-500/30">
                           Cần ôn lại
                         </span>
                       )}
@@ -197,7 +210,7 @@ export const ReviewQueueView: React.FC = () => {
                   <div className="text-xs font-mono tabular-nums font-bold text-slate-700 dark:text-slate-300">
                     Ưu tiên: {score}
                   </div>
-                  <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+                  <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums mt-0.5">
                     {progress && progress.attempts > 0 ? `${progress.correctCount}/${progress.attempts} đúng` : 'Chưa làm'}
                   </div>
                 </div>
@@ -233,6 +246,18 @@ export const ReviewQueueView: React.FC = () => {
             }}
             progress={currentProgress}
             onToggleBookmark={() => toggleBookmark(currentQuestion.id)}
+            onSwipePrev={() => {
+              if (safeIndex > 0) {
+                setCurrentPracticeIndex(safeIndex - 1);
+                scrollToTop('smooth');
+              }
+            }}
+            onSwipeNext={() => {
+              if (safeIndex < activePracticeQuestions.length - 1) {
+                setCurrentPracticeIndex(safeIndex + 1);
+                scrollToTop('smooth');
+              }
+            }}
             showIndex={safeIndex + 1}
             totalInList={activePracticeQuestions.length}
           />
@@ -240,7 +265,10 @@ export const ReviewQueueView: React.FC = () => {
           <div className="flex items-center justify-between gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setCurrentPracticeIndex(prev => Math.max(0, prev - 1))}
+              onClick={() => {
+                setCurrentPracticeIndex(prev => Math.max(0, prev - 1));
+                scrollToTop('smooth');
+              }}
               disabled={safeIndex === 0}
               className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-bold text-sm bg-white dark:bg-[#121826] border border-slate-200/80 dark:border-slate-800 text-slate-800 dark:text-slate-200 disabled:opacity-30 disabled:cursor-not-allowed hover:bg-slate-50 dark:hover:bg-slate-800/80 transition active:scale-[0.98] shadow-sm touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
@@ -252,7 +280,10 @@ export const ReviewQueueView: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => setCurrentPracticeIndex(prev => Math.min(activePracticeQuestions.length - 1, prev + 1))}
+              onClick={() => {
+                setCurrentPracticeIndex(prev => Math.min(activePracticeQuestions.length - 1, prev + 1));
+                scrollToTop('smooth');
+              }}
               disabled={safeIndex === activePracticeQuestions.length - 1}
               className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-bold text-sm bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-30 disabled:cursor-not-allowed transition active:scale-[0.98] shadow-md shadow-blue-600/20 touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >

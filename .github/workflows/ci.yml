@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies (frozen lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: Validate dataset invariants and golden fixtures
+        run: |
+          python3 scripts/validate_dataset.py
+          python3 tests/test_golden_fixtures.py
+
+      - name: TypeScript typecheck
+        run: bunx tsc -b
+
+      - name: Run unit tests (Vitest)
+        run: bun run test:run
+
+      - name: Production build
+        run: bun run build

@@ -1,0 +1,388 @@
+import './setup';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import questionsData from '../../../data/questions.json';
+import manifestData from '../../../data/manifest.json';
+import type { ActiveExamSession, ExamProfile, Question, UserProgressItem } from '../../types/quiz';
+import { db } from '../../db/dexie';
+import { generateExam, saveActiveSession } from '../examEngine';
+import { createDefaultProgress, getQuestionsNeedingReview } from '../learningEngine';
+import { recordAttempt, submitExamAtomically } from '../attemptService';
+import { resetTestDatabase, teardownTestDatabase } from './setup';
+
+const ALL_QUESTIONS = questionsData as Question[];
+const ACTIVE_PROFILE = (manifestData.examProfiles as ExamProfile[]).find(
+  p => p.id === 'B_2025_TRANSITION'
+)!;
+const Q_MAP = new Map(ALL_QUESTIONS.map(q => [q.id, q]));
+
+function getCorrectOptionId(q: Question): number {
+  const opt = q.options.find(o => o.isCorrect);
+  if (!opt) throw new Error(`Question ${q.id} thiếu đáp án đúng`);
+  return opt.id;
+}
+
+function getWrongOptionId(q: Question): number {
+  const opt = q.options.find(o => !o.isCorrect);
+  if (!opt) throw new Error(`Question ${q.id} thiếu đáp án sai`);
+  return opt.id;
+}
+
+function makeExamSession(
+  examId: string,
+  questionIds: string[],
+  answers: Record<string, number | undefined>
+): ActiveExamSession {
+  return {
+    examId,
+    profileId: ACTIVE_PROFILE.id,
+    title: `Đề kiểm thử ${examId}`,
+    questionBankVersionId: ACTIVE_PROFILE.questionBankVersionId,
+    questionIds,
+    startedAt: '2026-12-20T10:00:00.000Z',
+    allocatedDurationSeconds: ACTIVE_PROFILE.durationMinutes * 60,
+    answers,
+    isSubmitted: false
+  };
+}
+
+beforeEach(async () => {
+  await resetTestDatabase(db);
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await resetTestDatabase(db);
+});
+
+afterAll(async () => {
+  await teardownTestDatabase(db);
+});
+
+describe('recordAttempt()', () => {
+  it('ghi attempt và cập nhật progress nguyên tử khi trả lời đúng (learning → mastered) và sai (review)', async () => {
+    const q1 = Q_MAP.get('q-1')!;
+    const correctId = getCorrectOptionId(q1);
+    const wrongId = getWrongOptionId(q1);
+
+    const p1 = await recordAttempt({
+      questionId: q1.id,
+      selectedOptionId: correctId,
+      mode: 'practice',
+      timestamp: '2026-12-20T10:00:00.000Z',
+      timeSpentMs: 3200
+    });
+    expect(p1.status).toBe('learning');
+    expect(p1.attempts).toBe(1);
+    expect(p1.correctCount).toBe(1);
+
+    const p2 = await recordAttempt({
+      questionId: q1.id,
+      selectedOptionId: correctId,
+      mode: 'cram-120',
+      sessionId: 'cram-s1',
+      examId: 'cram-e1',
+      timestamp: '2026-12-20T10:01:00.000Z'
+    });
+    expect(p2.status).toBe('mastered');
+    expect(p2.consecutiveCorrect).toBe(2);
+
+    const p3 = await recordAttempt({
+      questionId: q1.id,
+      selectedOptionId: wrongId,
+      mode: 'critical-review',
+      timestamp: '2026-12-20T10:02:00.000Z'
+    });
+    expect(p3.status).toBe('review');
+    expect(p3.incorrectCount).toBe(1);
+
+    const attempts = await db.attempts.toArray();
+    expect(attempts).toHaveLength(3);
+    expect(attempts.find(a => a.mode === 'cram-120')?.sessionId).toBe('cram-s1');
+    expect(attempts.find(a => a.mode === 'cram-120')?.examId).toBe('cram-e1');
+    expect(attempts.find(a => a.mode === 'practice')?.timeSpentMs).toBe(3200);
+    expect(await db.progress.get(q1.id)).toEqual(p3);
+  });
+
+  it('coi selectedOptionId không tồn tại trong question.options là trả lời sai', async () => {
+    const updated = await recordAttempt({
+      questionId: 'q-1',
+      selectedOptionId: 999,
+      mode: 'practice',
+      timestamp: '2026-12-20T10:00:00.000Z'
+    });
+    expect(updated.status).toBe('review');
+    expect(updated.incorrectCount).toBe(1);
+
+    const attempts = await db.attempts.toArray();
+    expect(attempts[0].isCorrect).toBe(false);
+    expect(attempts[0].selectedOptionId).toBe(999);
+  });
+
+  it('ném IntegrityError và không ghi DB khi questionId không hợp lệ hoặc cram-120 thiếu sessionId', async () => {
+    await expect(
+      recordAttempt({
+        questionId: 'q-not-exist-9999',
+        selectedOptionId: 1,
+        mode: 'practice'
+      })
+    ).rejects.toThrow(/\[IntegrityError\]/);
+
+    await expect(
+      recordAttempt({
+        questionId: 'q-1',
+        selectedOptionId: 1,
+        mode: 'cram-120'
+      })
+    ).rejects.toThrow(/\[IntegrityError\]/);
+
+    expect(await db.attempts.count()).toBe(0);
+    expect(await db.progress.count()).toBe(0);
+  });
+
+  it('rollback toàn bộ transaction khi ghi db.progress thất bại giữa chừng', async () => {
+    vi.spyOn(db.progress, 'put').mockRejectedValueOnce(new Error('Simulated progress write failure'));
+
+    await expect(
+      recordAttempt({
+        questionId: 'q-1',
+        selectedOptionId: getCorrectOptionId(Q_MAP.get('q-1')!),
+        mode: 'practice',
+        timestamp: '2026-12-20T10:00:00.000Z'
+      })
+    ).rejects.toThrow('Simulated progress write failure');
+
+    expect(await db.attempts.count()).toBe(0);
+    expect(await db.progress.count()).toBe(0);
+  });
+});
+
+describe('submitExamAtomically()', () => {
+  it('lưu examHistory, attempts, cập nhật progress tích lũy và xóa activeSession trong 1 transaction', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10001);
+    const critId = qIds.find(id => Q_MAP.get(id)!.isCritical)!;
+    const nonCritIds = qIds.filter(id => id !== critId);
+
+    // Giả lập câu critId đang learning (consecutiveCorrect: 1) để kiểm tra cộng dồn lên mastered
+    const preProgress: UserProgressItem = {
+      ...createDefaultProgress(critId),
+      attempts: 1,
+      correctCount: 1,
+      consecutiveCorrect: 1,
+      status: 'learning',
+      firstAttemptAt: '2026-12-19T08:00:00.000Z',
+      lastAttemptAt: '2026-12-19T08:00:00.000Z',
+      lastCorrectAt: '2026-12-19T08:00:00.000Z'
+    };
+    await db.progress.put(preProgress);
+
+    const answers: Record<string, number | undefined> = {};
+    for (const id of qIds) {
+      answers[id] = getCorrectOptionId(Q_MAP.get(id)!);
+    }
+    // Cho 1 câu thường sai
+    answers[nonCritIds[0]] = getWrongOptionId(Q_MAP.get(nonCritIds[0])!);
+
+    const session = makeExamSession('exam-happy-1', qIds, answers);
+    await saveActiveSession(session);
+
+    const record = await submitExamAtomically({
+      activeSession: session,
+      profile: ACTIVE_PROFILE,
+      questions: ALL_QUESTIONS,
+      completedAt: '2026-12-20T10:12:00.000Z',
+      mode: 'cram-120',
+      examType: 'fixed',
+      cramSessionId: 'cram-99'
+    });
+
+    expect(record.mode).toBe('cram-120');
+    expect(record.examType).toBe('fixed');
+    expect(record.score).toBe(29);
+    expect(record.passed).toBe(true);
+
+    // DB checks
+    expect(await db.activeSession.get('exam-happy-1')).toBeUndefined();
+    expect(await db.examHistory.get('exam-happy-1')).toEqual(record);
+
+    const attempts = await db.attempts.toArray();
+    expect(attempts).toHaveLength(30);
+    expect(attempts.every(a => a.examId === 'exam-happy-1' && a.sessionId === 'cram-99')).toBe(true);
+
+    const updatedCrit = await db.progress.get(critId);
+    expect(updatedCrit?.status).toBe('mastered');
+    expect(updatedCrit?.attempts).toBe(2);
+
+    const updatedWrong = await db.progress.get(nonCritIds[0]);
+    expect(updatedWrong?.status).toBe('review');
+    expect(updatedWrong?.incorrectCount).toBe(1);
+  });
+
+  /**
+   * CHARACTERIZATION TESTS (AUD-04 — Câu bỏ trống):
+   * Xác minh hành vi thực tế tại `src/services/attemptService.ts:105`:
+   * Chỉ những câu có `selectedOptionId !== undefined` mới được đưa vào `db.attempts`
+   * và cập nhật `db.progress`, trong khi `examHistory` vẫn chấm câu bỏ trống là sai
+   * (và nếu là câu điểm liệt thì đánh trượt cả đề).
+   */
+  it('[characterization AUD-04] câu thường và câu điểm liệt bị bỏ trống KHÔNG ghi vào attempts/progress/ReviewQueue mặc định dù examHistory chấm trượt', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10004);
+    const critId = qIds.find(id => Q_MAP.get(id)!.isCritical)!;
+    const nonCritIds = qIds.filter(id => id !== critId);
+    const blankNormalId = nonCritIds[0];
+    const wrongNormalId = nonCritIds[1];
+
+    const answers: Record<string, number | undefined> = {};
+    for (const id of qIds) {
+      if (id === critId || id === blankNormalId) continue; // bỏ trống 1 câu điểm liệt & 1 câu thường
+      if (id === wrongNormalId) {
+        answers[id] = getWrongOptionId(Q_MAP.get(id)!);
+      } else {
+        answers[id] = getCorrectOptionId(Q_MAP.get(id)!);
+      }
+    }
+
+    const session = makeExamSession('exam-aud04-blank', qIds, answers);
+    await saveActiveSession(session);
+
+    const record = await submitExamAtomically({
+      activeSession: session,
+      profile: ACTIVE_PROFILE,
+      questions: ALL_QUESTIONS,
+      completedAt: '2026-12-20T10:15:00.000Z'
+    });
+
+    // examHistory phản ánh đầy đủ câu bỏ trống và đánh trượt điểm liệt
+    expect(record.unansweredCount).toBe(2);
+    expect(record.incorrectCount).toBe(1);
+    expect(record.hasCriticalMistake).toBe(true);
+    expect(record.passed).toBe(false);
+    expect(record.answers[critId].selectedOptionId).toBeUndefined();
+    expect(record.answers[blankNormalId].selectedOptionId).toBeUndefined();
+
+    // Nhưng attempts và progress CHỈ ghi 28 câu đã chọn đáp án
+    const attempts = await db.attempts.toArray();
+    expect(attempts).toHaveLength(28);
+    expect(attempts.find(a => a.questionId === critId)).toBeUndefined();
+    expect(attempts.find(a => a.questionId === blankNormalId)).toBeUndefined();
+    expect(attempts.find(a => a.questionId === wrongNormalId)?.isCorrect).toBe(false);
+
+    expect(await db.progress.get(critId)).toBeUndefined();
+    expect(await db.progress.get(blankNormalId)).toBeUndefined();
+    expect((await db.progress.get(wrongNormalId))?.status).toBe('review');
+
+    // Review Queue mặc định (includeUnseenCritical = false) chỉ thấy câu trả lời sai, KHÔNG thấy 2 câu bỏ trống
+    const progressRows = await db.progress.toArray();
+    const progressMap = new Map(progressRows.map(p => [p.questionId, p]));
+    expect(
+      getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, false).map(q => q.id)
+    ).toEqual([wrongNormalId]);
+
+    // Chỉ khi bật includeUnseenCritical = true thì câu điểm liệt bỏ trống mới xuất hiện (như câu chưa từng làm)
+    const reviewWithUnseenCrit = getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, true).map(q => q.id);
+    expect(reviewWithUnseenCrit).toContain(critId);
+    expect(reviewWithUnseenCrit).not.toContain(blankNormalId);
+  });
+
+  it('[characterization AUD-04] câu điểm liệt trả lời SAI khác câu bỏ trống: có ghi vào attempts/progress và ReviewQueue mặc định', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10003);
+    const critId = qIds.find(id => Q_MAP.get(id)!.isCritical)!;
+
+    const answers: Record<string, number | undefined> = {};
+    for (const id of qIds) {
+      const q = Q_MAP.get(id)!;
+      answers[id] = id === critId ? getWrongOptionId(q) : getCorrectOptionId(q);
+    }
+
+    const session = makeExamSession('exam-aud04-wrong-crit', qIds, answers);
+    await submitExamAtomically({
+      activeSession: session,
+      profile: ACTIVE_PROFILE,
+      questions: ALL_QUESTIONS,
+      completedAt: '2026-12-20T10:15:00.000Z'
+    });
+
+    const critProgress = await db.progress.get(critId);
+    expect(critProgress?.status).toBe('review');
+    expect(critProgress?.incorrectCount).toBe(1);
+
+    const progressMap = new Map((await db.progress.toArray()).map(p => [p.questionId, p]));
+    expect(getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, false).map(q => q.id)).toEqual([critId]);
+  });
+
+  it('nộp bài khi bỏ trống toàn bộ 30 câu vẫn lưu examHistory và xóa activeSession (0 attempts, 0 progress)', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10005);
+    const session = makeExamSession('exam-all-blank', qIds, {});
+    await saveActiveSession(session);
+
+    const record = await submitExamAtomically({
+      activeSession: session,
+      profile: ACTIVE_PROFILE,
+      questions: ALL_QUESTIONS,
+      completedAt: '2026-12-20T10:20:00.000Z'
+    });
+
+    expect(record.unansweredCount).toBe(30);
+    expect(record.score).toBe(0);
+    expect(record.passed).toBe(false);
+    expect(await db.examHistory.count()).toBe(1);
+    expect(await db.attempts.count()).toBe(0);
+    expect(await db.progress.count()).toBe(0);
+    expect(await db.activeSession.count()).toBe(0);
+  });
+
+  it('rollback toàn bộ examHistory, attempts, progress và giữ nguyên activeSession khi transaction thất bại', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10006);
+    const answers: Record<string, number | undefined> = {
+      [qIds[0]]: getCorrectOptionId(Q_MAP.get(qIds[0])!)
+    };
+    const session = makeExamSession('exam-tx-fail', qIds, answers);
+    await saveActiveSession(session);
+
+    vi.spyOn(db.progress, 'bulkPut').mockRejectedValueOnce(new Error('Simulated bulkPut error'));
+
+    await expect(
+      submitExamAtomically({
+        activeSession: session,
+        profile: ACTIVE_PROFILE,
+        questions: ALL_QUESTIONS,
+        completedAt: '2026-12-20T10:05:00.000Z'
+      })
+    ).rejects.toThrow('Simulated bulkPut error');
+
+    expect(await db.examHistory.count()).toBe(0);
+    expect(await db.attempts.count()).toBe(0);
+    expect(await db.progress.count()).toBe(0);
+    expect(await db.activeSession.get('exam-tx-fail')).toBeDefined();
+  });
+
+  /**
+   * CHARACTERIZATION TEST (resubmit idempotency):
+   * `examHistory.put` ghi đè theo `id`, nhưng `attempts.bulkAdd` dùng ID ngẫu nhiên
+   * nên gọi lại `submitExamAtomically` cùng `examId` sẽ tạo bản ghi attempt trùng lặp
+   * và cộng dồn `progress.attempts`.
+   */
+  it('[characterization] submit lặp lại cùng examId ghi đè examHistory nhưng tạo duplicate attempts và nhân đôi progress', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10007);
+    const firstQ = Q_MAP.get(qIds[0])!;
+    const session = makeExamSession('exam-dup-submit', qIds, {
+      [firstQ.id]: getCorrectOptionId(firstQ)
+    });
+
+    await submitExamAtomically({
+      activeSession: session,
+      profile: ACTIVE_PROFILE,
+      questions: ALL_QUESTIONS,
+      completedAt: '2026-12-20T10:05:00.000Z'
+    });
+    await submitExamAtomically({
+      activeSession: session,
+      profile: ACTIVE_PROFILE,
+      questions: ALL_QUESTIONS,
+      completedAt: '2026-12-20T10:06:00.000Z'
+    });
+
+    expect(await db.examHistory.count()).toBe(1);
+    expect(await db.attempts.count()).toBe(2);
+    expect((await db.progress.get(firstQ.id))?.attempts).toBe(2);
+  });
+});

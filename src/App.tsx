@@ -1,5 +1,6 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useCallback, useState } from 'react';
 import { useApp } from './context/AppContext';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { PracticeView } from './components/PracticeView';
@@ -11,11 +12,20 @@ import { ExamRoomView } from './components/ExamRoomView';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
 
-const Cram120Container = lazy(() =>
-  import('./features/cram/Cram120Container').then(m => ({ default: m.Cram120Container }))
-);
+function createLazyCram120Container() {
+  return lazy(() =>
+    import('./features/cram/Cram120Container').then(m => ({ default: m.Cram120Container }))
+  );
+}
 
 export const AppContent: React.FC = () => {
+  const [LazyCram120Container, setLazyCram120Container] = useState(() =>
+    createLazyCram120Container()
+  );
+
+  const handleRetryCramChunk = useCallback(() => {
+    setLazyCram120Container(() => createLazyCram120Container());
+  }, []);
   const {
     currentView,
     activeSession,
@@ -98,25 +108,31 @@ export const AppContent: React.FC = () => {
           {currentView === 'search' && <SearchView />}
           {currentView === 'settings' && <SettingsView />}
           {currentView === 'cram' && cramSession && (
-            <Suspense
-              fallback={
-                <div className="p-12 text-center text-sm font-semibold text-slate-500">
-                  Đang mở lộ trình Cấp tốc 120 phút...
-                </div>
-              }
+            <AppErrorBoundary
+              scope="cram"
+              onRetry={handleRetryCramChunk}
+              onSafeReturn={exitCram}
             >
-              <Cram120Container
-                session={cramSession}
-                questions={questions}
-                profile={profile}
-                examHistory={examHistory}
-                progressMap={progressMap}
-                onRecordAnswer={answerQuestion}
-                onExitCram={exitCram}
-                onUpdateSession={updateCramSession}
-                onOpenReview={() => setView('review')}
-              />
-            </Suspense>
+              <Suspense
+                fallback={
+                  <div className="p-12 text-center text-sm font-semibold text-slate-500">
+                    Đang mở lộ trình Cấp tốc 120 phút...
+                  </div>
+                }
+              >
+                <LazyCram120Container
+                  session={cramSession}
+                  questions={questions}
+                  profile={profile}
+                  examHistory={examHistory}
+                  progressMap={progressMap}
+                  onRecordAnswer={answerQuestion}
+                  onExitCram={exitCram}
+                  onUpdateSession={updateCramSession}
+                  onOpenReview={() => setView('review')}
+                />
+              </Suspense>
+            </AppErrorBoundary>
           )}
         </main>
       </div>

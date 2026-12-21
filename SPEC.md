@@ -36,6 +36,6 @@ Build mobile-first PWA Web App for learning and simulating the Vietnam GPLX driv
 - Cross-consistency: `set(q.questionNumber for q in questions if q.criticalSetId === 'CRITICAL_60_2025') == set(manifest.criticalSets[0].questionNumbers)`
 - Each question has exactly 1 verified correct answer and zero leaked PDF chapter headers.
 - Each generated exam for `B_2025_TRANSITION` has exactly 30 questions, exactly 1 critical question, 0 duplicates (`len(set(ids)) == 30`), `criticalQuestionId NOT IN rulesQuestionIds`.
-- 18 fixed training exams (`B-TRAIN-001` .. `B-TRAIN-018`) generated deterministically from seeds `10001` .. `10018`.
+- 18 fixed training exams (`B-TRAIN-001` .. `B-TRAIN-018`) generated deterministically from seeds `10001` .. `10018` (each exam satisfies the 30-question matrix; combined unique bank coverage is `341/600` questions and `14/60` critical questions — not full-bank coverage).
 - Exam result: `passed = score >= 27 && !hasCriticalMistake`.
 - Auto-submit when timer reaches 00:00.

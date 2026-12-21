@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { getFixedExamNumber } from '../services/examEngine';
+import { analyzeFixedExamCoverage } from '../utils/fixedExamCoverage';
 import {
   Award,
   CheckCircle2,
@@ -14,10 +15,15 @@ interface FixedExamsViewProps {
 }
 
 export const FixedExamsView: React.FC<FixedExamsViewProps> = ({ onBack }) => {
-  const { examHistory, startFixedExam, viewExamResult } = useApp();
+  const { examHistory, profile, questions, startFixedExam, viewExamResult } = useApp();
 
   const totalExams = 18;
   const examItems = Array.from({ length: totalExams }, (_, i) => i + 1);
+
+  const coverage = useMemo(
+    () => analyzeFixedExamCoverage({ profile, allQuestions: questions, totalExams }),
+    [profile, questions]
+  );
 
   // Group history by fixed exam number (tương thích cả bản ghi cũ & mới)
   const fixedHistoryMap = new Map<number, (typeof examHistory)[0]>();
@@ -56,11 +62,19 @@ export const FixedExamsView: React.FC<FixedExamsViewProps> = ({ onBack }) => {
           </div>
 
           <h1 className="text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white">
-            18 Đề Mẫu Sát Hạch Chuẩn Mực
+            18 Đề Mẫu Sát Hạch Cố Định
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-300 max-w-2xl font-normal leading-relaxed">
-            Các bộ đề được sinh từ Blueprint Hạng B 30 câu (1 điểm liệt + 8 quy tắc + 1 văn hóa + 1 kỹ thuật + 1 sửa chữa + 9 biển báo + 9 sa hình) bằng thuật toán số ngẫu nhiên có hạt giống, đảm bảo độ bao phủ ngân hàng đề thi.
+            Mỗi đề mẫu gồm đúng 30 câu theo cấu trúc Hạng B (1 điểm liệt + 8 quy tắc + 1 văn hóa + 1 kỹ thuật + 1 sửa chữa + 9 biển báo + 9 sa hình). Bộ 18 đề mẫu cố định không bao phủ toàn bộ ngân hàng câu hỏi — hoàn thành cả 18 đề chỉ luyện{' '}
+            <strong className="text-white font-mono tabular-nums">
+              {coverage.uniqueCoveredCount}/{coverage.totalQuestions}
+            </strong>{' '}
+            câu ({coverage.coveragePercent}%) và{' '}
+            <strong className="text-white font-mono tabular-nums">
+              {coverage.coveredCriticalCount}/{coverage.totalCriticalQuestions}
+            </strong>{' '}
+            câu điểm liệt ({coverage.criticalCoveragePercent}%). Hãy kết hợp mục Ôn tập để học đủ 600 câu và 60 câu điểm liệt.
           </p>
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -68,6 +82,9 @@ export const FixedExamsView: React.FC<FixedExamsViewProps> = ({ onBack }) => {
               <span className="text-slate-300 font-sans font-medium">Tiến độ:</span>
               <span className="text-blue-400 font-bold">{completedCount} / 18 đề</span>
             </div>
+            <span className="bg-amber-500/15 text-amber-200 px-2.5 py-1 rounded-xl border border-amber-400/25 text-xs font-mono tabular-nums">
+              Phủ thực tế: {coverage.uniqueCoveredCount}/{coverage.totalQuestions} câu
+            </span>
             <span className="bg-white/10 px-2.5 py-1 rounded-xl border border-white/10 text-xs">
               30 câu chuẩn
             </span>

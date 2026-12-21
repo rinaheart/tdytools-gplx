@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { FixedExamsView } from './FixedExamsView';
 import { getFixedExamNumber, isStandardRandomExam } from '../services/examEngine';
+import { analyzeFixedExamCoverage } from '../utils/fixedExamCoverage';
 import {
   Award,
   CheckCircle2,
@@ -16,10 +17,16 @@ import {
 } from 'lucide-react';
 
 export const ExamRoomView: React.FC = () => {
-  const { examHistory, startRandomExam, viewExamResult } = useApp();
+  const { examHistory, profile, questions, startRandomExam, viewExamResult } = useApp();
 
   // Trên mobile: Quản lý chọn mode: 'hub' (màn hình chọn), 'sample' (18 đề mẫu), 'random' (đề ngẫu nhiên)
   const [mobileSelection, setMobileSelection] = useState<'hub' | 'sample' | 'random'>('hub');
+
+  // Độ phủ thực tế của 18 đề mẫu cố định tính trực tiếp từ dữ liệu câu hỏi hiện hành
+  const fixedCoverage = useMemo(
+    () => analyzeFixedExamCoverage({ profile, allQuestions: questions }),
+    [profile, questions]
+  );
 
   // Lịch sử các đề thi ngẫu nhiên độc lập (không lẫn đề mẫu cố định và đề Cram)
   const randomHistory = examHistory
@@ -84,7 +91,7 @@ export const ExamRoomView: React.FC = () => {
                     18 Đề Mẫu Chuẩn
                   </h2>
                   <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-                    18 bộ đề cố định sinh theo thuật toán có hạt giống, phủ trọn vẹn toàn bộ ngân hàng 600 câu sát hạch Hạng B.
+                    18 bộ đề mẫu cố định chuẩn 30 câu (không phủ hết {fixedCoverage.totalQuestions} câu). Bao gồm {fixedCoverage.uniqueCoveredCount}/{fixedCoverage.totalQuestions} câu hỏi và {fixedCoverage.coveredCriticalCount}/{fixedCoverage.totalCriticalQuestions} câu điểm liệt.
                   </p>
                 </div>
 

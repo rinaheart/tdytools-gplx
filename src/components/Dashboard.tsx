@@ -430,7 +430,7 @@ export const Dashboard: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                18 đề thi cố định sinh từ Blueprint chuẩn với thuật toán seeded RNG.
+                18 bộ đề cố định chuẩn 30 câu để luyện theo mốc (không bao phủ hết 600 câu — nên ôn kèm mục Ôn tập).
               </p>
             </button>
 

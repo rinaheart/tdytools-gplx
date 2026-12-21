@@ -9,8 +9,8 @@
 
 | Mức ưu tiên | Mục tiêu trọng tâm | Danh sách Findings |
 |---|---|---|
-| **P0 — Critical** | Ngăn crash trắng trang khi offline, an toàn cập nhật SW giữa bài thi, xử lý sai lệch tuyên bố độ phủ 18 Đề Mẫu | `AUD-01`, `AUD-02`, `AUD-03` |
-| **P1 — High** | Sửa lỗi nghiệp vụ & lưu trữ (câu bỏ trống, `activeSession`, Cram resume, `ExamView` timer), siết bảo mật `importBackup`, sửa visual bug & WCAG 2.2 AA, thiết lập Vitest + ESLint + CI, thêm URL Routing | `AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08`, `AUD-09`, `AUD-10`, `AUD-11`, `AUD-12`, `AUD-13` |
+| **P0 — Critical** | Ngăn crash trắng trang khi offline, an toàn cập nhật SW giữa bài thi, xử lý sai lệch tuyên bố độ phủ 18 Đề Mẫu | `AUD-01`, `AUD-02`, `AUD-03` *(còn mở)* |
+| **P1 — High** | Sửa lỗi nghiệp vụ & lưu trữ (câu bỏ trống, `activeSession`, Cram resume, `ExamView` timer), siết bảo mật `importBackup`, sửa visual bug & WCAG 2.2 AA, hoàn thiện phần test/CI còn lại, thêm URL Routing | `AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08`, `AUD-09`, `AUD-10`, `AUD-11`, `AUD-12`, `AUD-13` *(partially resolved — Batch 1–2B2)* |
 | **P2 — Medium** | Tái cấu trúc chia tách `AppContext` & gỡ trùng lặp `ExamView`/`CramExamStage`, nâng cấp CSP & Vercel headers, chuẩn hóa Design System & UI copy | `AUD-14`, `AUD-15`, `AUD-16` |
 | **P3 — Low** | Bổ sung SEO (OG/Twitter/robots/sitemap), tách icon maskable trong manifest, đồng bộ `package.json` version & tài liệu `SPEC.md` | `AUD-17` |
 
@@ -31,25 +31,46 @@
 ## 3. Lộ trình Thực thi Theo Giai đoạn (Phase A → Phase F)
 
 ### Phase A — Nền tảng Kiểm thử, Linting & An toàn Offline/PWA (P0 + Foundation)
-- **Scope**: Dựng lưới an toàn `Vitest` + `ESLint` + CI trước khi chạm code nghiệp vụ; xử lý dứt điểm 3 lỗi P0 (`AUD-01`, `AUD-02`, `AUD-03`) và bổ sung `AppErrorBoundary`.
-- **Files / Modules affected**:
-  - `package.json`, `eslint.config.js`, `vitest.config.ts`, `.github/workflows/ci.yml`
+
+> **Trạng thái Phase A**: **In progress — CHƯA hoàn thành toàn bộ.** Nền tảng kiểm thử, linting và CI cơ bản đã hoàn tất (Batch 1 → 2B2), nhưng các hạng mục **P0 (`AUD-01`, `AUD-02`, `AUD-03`)** về Service Worker/offline và copy 18 Đề Mẫu **vẫn còn mở**.
+
+#### Tiến độ theo Batch trong Phase A
+
+| Batch | Nội dung | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| **Batch 1** | Vitest foundation, `examEngine` tests (31 tests), CI ban đầu | **Completed** | `docs/PHASE_A_BATCH_1_REPORT.md` |
+| **Batch 2A** | Learning/Cram/IndexedDB/`attemptService` tests (75/75 PASS) | **Completed** | `docs/PHASE_A_BATCH_2A_REPORT.md` |
+| **Batch 2B1** | Mở rộng IndexedDB tests & coverage (91/91 PASS) | **Completed** | `docs/PHASE_A_BATCH_2B1_REPORT.md` |
+| **Batch 2B2** | ESLint baseline (0 errors, 8 warnings) & CI stabilization (11 bước, Bun `1.4.5`) | **Completed** | `docs/PHASE_A_BATCH_2B2_REPORT.md` |
+| **Batch 2B3** | Audit documentation correction & roadmap synchronization | **Completed (sau khi nghiệm thu)** | `docs/PHASE_A_BATCH_2B3_REPORT.md` |
+| **Tiếp theo (P0)** | `AUD-01` (SW precache/offline + `ErrorBoundary`), `AUD-02` (SW update & `Cache-Control`), `AUD-03` (copy/chiến lược 18 Đề Mẫu) | **Pending** | Chưa triển khai |
+
+#### Kết quả nền tảng hiện tại (xác minh tại Batch 2B1/2B2)
+- **Vitest (`bun run test:run`)**: **7/7 test files, 91/91 tests PASS**.
+- **Service Coverage (`src/services/**/*.ts`)**: **100% statements/lines**, **100% functions**, **96.67% branches** (`291/301`).
+- **ESLint (`bun run lint`)**: **0 errors, 8 warnings** (`7 react-hooks/exhaustive-deps`, `1 react-refresh/only-export-components`).
+- **CI workflow (`.github/workflows/ci.yml`)**: **11 bước**, Bun pin **`1.4.5`**, Node **`22`**, Python **`'3.11'`**. *Giới hạn: YAML chưa được kiểm tra bằng parser chuyên dụng/`actionlint` và chưa có bằng chứng chạy thành công trên GitHub Actions runner thật.*
+- **Python validation & fixtures**: Invariants **10/10 PASS**, golden fixtures **6/6 PASS**.
+- **Production build (`bun run build`)**: PASS (`6.09s`, `vite v6.4.6`; cảnh báo `vendor` chunk **`547.76 kB` > 500 kB**).
+
+- **Scope còn lại của Phase A**: Xử lý dứt điểm 3 lỗi P0 (`AUD-01`, `AUD-02`, `AUD-03`) và bổ sung `AppErrorBoundary`.
+- **Files / Modules affected (phần còn lại)**:
   - `vite.config.ts`, `public/sw.js` (hoặc cấu hình `vite-plugin-pwa`), `vercel.json`
   - `src/components/AppErrorBoundary.tsx`, `src/App.tsx`, `src/components/ExamRoomView.tsx`
-  - `src/services/__tests__/examEngine.test.ts`, `learningEngine.test.ts`, `cramEngine.test.ts`
-- **Implementation Strategy**:
-  1. Cài `vitest`, `fake-indexeddb`, `eslint` + cấu hình CI chạy đồng thời Python validation + `tsc -b` + `eslint` + `vitest` + `vite build`.
-  2. Viết unit test phủ hiện trạng cho `examEngine.ts` (xác nhận determinism `mulberry32`, 30 câu đúng ma trận, độ phủ 18 đề mẫu).
-  3. Bọc `<App />` và `<Suspense>` bằng `AppErrorBoundary`.
-  4. Cấu hình precache đầy đủ cho toàn bộ JS/CSS build chunks + chiến lược runtime cache có fallback cho ảnh + luồng cập nhật SW không cắt ngang phiên thi; thêm `Cache-Control` vào `vercel.json`.
-  5. Cập nhật copy `ExamRoomView.tsx:87` trung thực với thực tế (hoặc trao đổi Product Owner nếu muốn đổi thuật toán đề mẫu).
-- **Dependencies**: Không có (là nền tảng cho mọi phase sau).
-- **Risk Assessment**: Trung bình — cần test kỹ vòng đời SW trên `vite preview` để tránh vòng lặp reload.
-- **Regression Tests**: Python 10/10 invariants + 6/6 fixtures + Vitest `examEngine` + Playwright offline test mở Cram-120 khi ngắt mạng.
-- **Acceptance Criteria**:
-  - CI xanh 100% (`lint`, `typecheck`, `vitest`, `python validate`, `build`).
+- **Implementation Strategy (phần còn lại)**:
+  1. ~~Cài `vitest`, `fake-indexeddb`, `eslint` + cấu hình CI cơ bản~~ *(Done — Batch 1 → 2B2)*.
+  2. ~~Viết unit/integration tests cho `examEngine.ts`, `learningEngine.ts`, `cramEngine.ts`, `attemptService.ts`~~ *(Done — 91/91 PASS)*.
+  3. **(`AUD-01`)** Bọc `<App />` và `<Suspense>` bằng `AppErrorBoundary`; cấu hình precache đầy đủ cho toàn bộ JS/CSS build chunks + chiến lược runtime cache có fallback cho ảnh.
+  4. **(`AUD-02`)** Triển khai luồng cập nhật SW có kiểm soát để không cắt ngang phiên thi; thêm `Cache-Control` cho `/sw.js`, `/index.html`, `/assets/*` trong `vercel.json`.
+  5. **(`AUD-03`)** Cập nhật copy `ExamRoomView.tsx:87` trung thực với thực tế (`341/600` câu, `14/60` điểm liệt) hoặc quyết định lại chiến lược sản phẩm cho bộ đề mẫu.
+- **Dependencies**: Nền tảng Batch 1–2B2 đã sẵn sàng.
+- **Risk Assessment**: Trung bình — cần test kỹ vòng đời SW trên `vite preview` để tránh vòng lặp reload; nên tách riêng `AUD-01` và `AUD-02` thành từng batch nhỏ.
+- **Regression Tests**: Python 10/10 invariants + 6/6 fixtures + Vitest 91/91 + Playwright offline test mở Cram-120 khi ngắt mạng.
+- **Acceptance Criteria (để đóng Phase A)**:
+  - CI chạy xanh trên GitHub Actions runner thật (`lint`, `typecheck`, `vitest`, `python validate`, `golden fixtures`, `build`).
   - Mở app lần đầu trên `vite preview` → chuyển Offline → mở toàn bộ views kể cả Cram-120 không crash trắng trang, 0 unhandled rejection trong SW.
   - Deploy bản mới không xóa mất chunk của tab đang thi dở.
+  - Mô tả UI của bộ 18 đề mẫu khớp 100% độ phủ thực tế.
 
 ---
 
@@ -58,13 +79,20 @@
 - **Files / Modules affected**:
   - `src/services/attemptService.ts`, `src/services/examEngine.ts`, `src/services/backupService.ts` (mới)
   - `src/context/AppContext.tsx`, `src/components/SettingsView.tsx`
-  - `src/components/ExamView.tsx`, `src/features/cram/stages/CramDrillStage.tsx`, `src/features/cram/stages/CramExamStage.tsx`
+  - `src/components/ExamView.tsx`, `src/features/cram/Cram120Container.tsx`, `src/features/cram/stages/CramDrillStage.tsx`, `src/features/cram/stages/CramExamStage.tsx`
 - **Implementation Strategy**:
   1. Tách `exportBackup`/`importBackup` ra `src/services/backupService.ts` với strict schema validator + whitelist thuộc tính + atomic Dexie transaction; kiểm tra `file.size` trước khi `readAsText` tại `SettingsView`.
   2. Cập nhật `submitExamAtomically` ghi nhận câu bỏ trống vào `db.progress` (`status: 'review'`).
   3. Đảm bảo `saveActiveSession` xóa session cũ trong cùng transaction, bắt lỗi `QuotaExceededError` & lỗi `initDb()` có thông báo toast.
   4. Sửa `CramDrillStage` khởi tạo từ `criticalRepairRemainingIds`, sửa `CramExamStage` sync `isPaused` vào ref, sửa `ExamView` timer dùng ref cho `submitExam`, sửa `evaluateExam` tôn trọng `profile.criticalMistakeFails`.
-- **Dependencies**: Phase A (Vitest + `fake-indexeddb`).
+  5. **ESLint warnings gắn kèm khi refactor lifecycle/hooks (6/8 warnings — không tạo task riêng chỉ để xóa warning)**:
+     - `Cram120Container.tsx:77` (`react-hooks/exhaustive-deps`: `localExams`)
+     - `Cram120Container.tsx:161` (`react-hooks/exhaustive-deps`: `handleSessionExpired`)
+     - `CramExamStage.tsx:60` (`react-hooks/exhaustive-deps`: `session.activeCramExam`)
+     - `CramExamStage.tsx:96` (`react-hooks/exhaustive-deps`: `initialDraft`, `onPersistDraft`, `session.activeCramExam`)
+     - `CramExamStage.tsx:160` (`react-hooks/exhaustive-deps`: `computeActiveElapsedSeconds`, `executeSubmit`)
+     - `CramExamStage.tsx:277` (`react-hooks/exhaustive-deps`: `handleSelectOption`, `handleToggleFlag`, `navigateToQuestion`)
+- **Dependencies**: Nền tảng Vitest + `fake-indexeddb` (Batch 1–2B2) + hoàn tất Phase A P0.
 - **Risk Assessment**: Thấp — mọi thay đổi đều có unit test bao phủ trực tiếp và giữ nguyên schema Dexie v3.
 - **Regression Tests**: Unit test cho câu điểm liệt bỏ trống → xuất hiện trong `ReviewQueueView`; test tạo 2 đề liên tiếp + reload; test fuzzing 10 mẫu JSON backup độc hại/hỏng; test resume `critical-repair` sau reload.
 - **Acceptance Criteria**:
@@ -130,6 +158,9 @@
   3. Tích hợp router nhẹ đồng bộ URL với guard xác nhận khi bấm Back trong lúc đang làm bài thi/Cram.
   4. Tách 2 inline script ở `index.html` ra file tĩnh external → xóa `'unsafe-inline'` trong `script-src`, cập nhật đầy đủ HTTP Security Headers trong `vercel.json` (gỡ `X-XSS-Protection` và meta `nosniff`).
   5. Gỡ cycle `quiz.ts` ↔ `cram.ts`, chuẩn hóa `storage.ts` (giữ migrate tự động key cũ `gplx_*`).
+  6. **ESLint warnings gắn kèm khi tách `AppContext` & chuẩn hóa domain helpers (2/8 warnings — không tạo task riêng chỉ để xóa warning)**:
+     - `src/context/AppContext.tsx:568` (`react-refresh/only-export-components`: tách hook `useApp` khỏi component `AppProvider` khi chia Context)
+     - `src/features/cram/stages/FailureAnalysisStage.tsx:45` (`react-hooks/exhaustive-deps`: `categoryNames` khi chuẩn hóa hằng số/repository)
 - **Dependencies**: Phase A, B, C.
 - **Risk Assessment**: Trung bình — thay đổi cấu trúc state & routing, đòi hỏi bộ test Phase A–C đã xanh đầy đủ.
 - **Regression Tests**: Toàn bộ Vitest + Playwright E2E (đặc biệt test nút Back trình duyệt, F5 giữa trang ôn tập, F5 giữa phòng thi, kiểm tra 0 CSP error trên console).
@@ -161,4 +192,10 @@
 
 ## 4. Next IDE Task Đề xuất Thực hiện Ngay
 
-**Task ưu tiên số 1 (Phase A — Batch 1)**: Thiết lập `Vitest` + `fake-indexeddb` + `ESLint` + `AppErrorBoundary`, viết bộ unit test đầu tiên cho `src/services/examEngine.ts` và nâng cấp chiến lược precache/update của Service Worker (`vite-plugin-pwa` + `vercel.json` `Cache-Control`), sau đó chạy kiểm chứng offline thật trên `vite preview`.
+Nền tảng kiểm thử, ESLint và CI cơ bản đã hoàn tất qua **Batch 1 → Batch 2B3**. Bước tiếp theo ưu tiên xử lý dứt điểm các hạng mục **P0 còn mở của Phase A** (tách riêng từng phạm vi để giảm rủi ro hồi quy; **chưa triển khai trong Batch 2B3**):
+
+1. **`AUD-01` (Ưu tiên số 1)**: Service Worker precache đầy đủ JS/CSS build chunks, chiến lược runtime cache & offline fallback cho ảnh/navigation, và bọc `<App />` + `<Suspense>` (`Cram120Container`) bằng `AppErrorBoundary`.
+2. **`AUD-02` (Ưu tiên số 2 — tách riêng sau `AUD-01`)**: Quản lý vòng đời cập nhật SW (`updatefound` / controlled update) và cấu hình `Cache-Control` trong `vercel.json` để không làm gián đoạn phiên thi đang chạy.
+3. **`AUD-03` (Ưu tiên số 3)**: Sửa tuyên bố độ phủ 18 đề mẫu tại `src/components/ExamRoomView.tsx:87` khớp thực tế (`341/600` câu, `14/60` điểm liệt) hoặc quyết định lại chiến lược sản phẩm cho bộ đề mẫu.
+
+*Ghi chú: Đợt nâng cấp dependency hiện hữu (`vite`, `react`, `typescript`, `vitest`, `dexie`, `tailwindcss`, `fake-indexeddb`) nếu thực hiện cần tách thành task/PR riêng sau các bản sửa P0.*

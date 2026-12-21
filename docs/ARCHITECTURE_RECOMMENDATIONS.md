@@ -21,8 +21,8 @@
 6. **Vòng phụ thuộc kiểu & Lưu trữ Settings Phân mảnh**:
    - `src/types/quiz.ts` ↔ `src/types/cram.ts` tạo type-only circular dependency.
    - Bảng `settings` trong Dexie v3 bị bỏ trống trong khi 5 cài đặt nằm rải rác ở `localStorage` với 2 prefix khác nhau (`tdy_*` và `gplx_*`).
-7. **Thiếu Hệ sinh thái Kiểm thử JS/TS & Kiểm định Tự động**:
-   - Hiện có test Python rất tốt cho pipeline trích xuất dữ liệu, nhưng **0 test TypeScript** cho mã chạy thực tế trên trình duyệt (`examEngine.ts`, `cramEngine.ts`, `learningEngine.ts`, `attemptService.ts`).
+7. **Khoảng trống Kiểm thử Giao diện & Backup (cập nhật sau Batch 2B2)**:
+   - Tầng dịch vụ hiện đã được bảo vệ bằng **Vitest (`7 files, 91/91 tests PASS`)** và **`fake-indexeddb`** (coverage `src/services/**/*.ts`: **100% statements/lines, 100% functions, 96.67% branches**), cùng `ESLint` (**0 errors, 8 warnings**) và CI 11 bước (Bun `1.4.5`; *chưa validate YAML bằng parser chuyên dụng/`actionlint` và chưa có bằng chứng chạy trên GitHub Actions runner thật*). Phần còn thiếu là unit test cho `backupService` (sau khi tách khỏi `AppContext`), component/A11y tests (`@testing-library/react`) và Playwright E2E offline trên CI.
 
 ---
 
@@ -89,8 +89,9 @@ Trích xuất 3 module dùng chung trong `src/components/exam/` và `src/hooks/`
 - Với bảng `settings` đang dư trong `src/db/dexie.ts`: **giữ nguyên khai báo store trong v3 để không làm thay đổi cấu trúc DB hiện có**, chỉ khai báo đầy đủ property trên class nếu dự kiến dùng sau này hoặc ghi chú rõ trạng thái reserved.
 
 ### 3.6. Chiến lược Tương thích Ngược IndexedDB (Zero Data Loss)
-- Mọi bản cập nhật đều giữ nguyên tên DB (`TdyToolsGplxDB`) và giữ toàn bộ khóa/chỉ mục của schema `v3` (`progress`, `attempts`, `examHistory`, `activeSession`, `cramSessions`).
-- Không xóa dữ liệu cũ của người dùng khi nâng cấp; mọi thao tác ghi `activeSession` thực hiện `clear()` + `put()` trong 1 `rw` transaction để đảm bảo luôn chỉ tồn tại tối đa 1 phiên thi đang chạy mà không cần đổi khóa chính bảng `activeSession`.
+- Mọi bản cập nhật đều **giữ nguyên tên DB thực tế `GplxDatabase_v1`** (đối chiếu `src/db/dexie.ts:18`) và giữ nguyên schema hiện tại **version 3** cùng toàn bộ khóa/chỉ mục (`progress`, `examHistory`, `activeSession`, `cramSessions`, `attempts`, `settings`).
+- **Không đổi tên database**, **không xóa hoặc viết lại chuỗi migration `version 1 → 3`** (`src/db/dexie.ts:20-49`) để bảo toàn tuyệt đối dữ liệu IndexedDB người dùng hiện hữu.
+- Mọi thao tác ghi `activeSession` thực hiện `clear()` + `put()` trong 1 `rw` transaction để đảm bảo luôn chỉ tồn tại tối đa 1 phiên thi đang chạy mà không cần đổi khóa chính bảng `activeSession`.
 
 ---
 

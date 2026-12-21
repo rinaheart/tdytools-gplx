@@ -42,7 +42,9 @@ export const PracticeView: React.FC = () => {
       const next = !prev;
       try {
         localStorage.setItem('gplx_show_immediate_answer', String(next));
-      } catch {}
+      } catch {
+        /* Bỏ qua lỗi ghi localStorage (vd chế độ riêng tư hoặc hết quota) */
+      }
       return next;
     });
   };
@@ -60,7 +62,9 @@ export const PracticeView: React.FC = () => {
       const next = !prev;
       try {
         localStorage.setItem('gplx_filter_collapsed', String(next));
-      } catch {}
+      } catch {
+        /* Bỏ qua lỗi ghi localStorage (vd chế độ riêng tư hoặc hết quota) */
+      }
       return next;
     });
   };

@@ -22,7 +22,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -32,16 +32,20 @@ jobs:
       - name: Install dependencies (frozen lockfile)
         run: bun install --frozen-lockfile
 
-      - name: Validate dataset invariants and golden fixtures
-        run: |
-          python3 scripts/validate_dataset.py
-          python3 tests/test_golden_fixtures.py
+      - name: ESLint
+        run: bun run lint
 
       - name: TypeScript typecheck
         run: bunx tsc -b
 
       - name: Run unit tests (Vitest)
         run: bun run test:run
+
+      - name: Python dataset validation
+        run: python3 scripts/validate_dataset.py
+
+      - name: Golden fixtures
+        run: python3 tests/test_golden_fixtures.py
 
       - name: Production build
         run: bun run build

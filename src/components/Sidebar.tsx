@@ -45,7 +45,9 @@ export const Sidebar: React.FC = () => {
       const next = !prev;
       try {
         localStorage.setItem('gplx_sidebar_collapsed', String(next));
-      } catch { }
+      } catch {
+        /* Bỏ qua lỗi ghi localStorage (vd chế độ riêng tư hoặc hết quota) */
+      }
       return next;
     });
   };

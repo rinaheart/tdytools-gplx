@@ -175,7 +175,9 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
       const next = !prev;
       try {
         localStorage.setItem('tdy_auto_advance_exam', String(next));
-      } catch {}
+      } catch {
+        /* Bỏ qua lỗi ghi localStorage (vd chế độ riêng tư hoặc hết quota) */
+      }
       return next;
     });
   };

@@ -1,4 +1,5 @@
 const PRECACHE_VERSION = '__PRECACHE_VERSION__';
+const UNSTAMPED_PLACEHOLDER = '__PRECACHE_' + 'VERSION__';
 const PRECACHE_PREFIX = 'tdytools-gplx-precache-';
 const PRECACHE_NAME = `${PRECACHE_PREFIX}${PRECACHE_VERSION}`;
 const RUNTIME_CACHE_NAME = 'tdytools-gplx-runtime-v1';
@@ -100,7 +101,7 @@ async function precacheFromManifest() {
     throw new Error('Cấu trúc precache-manifest.json không hợp lệ hoặc rỗng.');
   }
 
-  if (PRECACHE_VERSION !== '__PRECACHE_VERSION__' && manifest.version !== PRECACHE_VERSION) {
+  if (PRECACHE_VERSION !== UNSTAMPED_PLACEHOLDER && manifest.version !== PRECACHE_VERSION) {
     throw new Error(
       `Phiên bản precache manifest (${manifest.version}) không khớp Service Worker (${PRECACHE_VERSION}).`
     );
@@ -155,16 +156,259 @@ async function precacheFromManifest() {
   }
 }
 
+const SW_MSG_SKIP_WAITING = 'TDY_SW_SKIP_WAITING';
+const SW_MSG_GET_VERSION = 'TDY_SW_GET_VERSION';
+const SW_MSG_CLEANUP_CACHES = 'TDY_SW_CLEANUP_CACHES';
+const SW_MSG_VERSION_REPLY = 'TDY_SW_VERSION';
+const SW_MSG_ACK = 'TDY_SW_ACK';
+
+function isValidBuildVersion(value) {
+  if (typeof value !== 'string') return false;
+  if (value === UNSTAMPED_PLACEHOLDER || value === 'dev') return true;
+  return /^[a-f0-9]{8,32}$/.test(value);
+}
+
+function getMessageSourceOrigin(event) {
+  try {
+    if (event.source && typeof event.source.url === 'string' && event.source.url) {
+      return new URL(event.source.url).origin;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function replyToMessage(event, payload) {
+  try {
+    if (event.ports && event.ports[0]) {
+      event.ports[0].postMessage(payload);
+      return;
+    }
+    if (event.source && typeof event.source.postMessage === 'function') {
+      event.source.postMessage(payload);
+    }
+  } catch {
+    /* Bỏ qua lỗi khi client đã đóng trước lúc nhận phản hồi */
+  }
+}
+
+function validateSkipWaitingPayload(data, sourceOrigin) {
+  if (sourceOrigin && sourceOrigin !== self.location.origin) {
+    return { valid: false, reason: 'ORIGIN_MISMATCH' };
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { valid: false, reason: 'INVALID_PAYLOAD' };
+  }
+  if (data.type !== SW_MSG_SKIP_WAITING) {
+    return { valid: false, reason: 'INVALID_TYPE' };
+  }
+  if (typeof data.targetVersion !== 'string' || !data.targetVersion.trim()) {
+    return { valid: false, reason: 'MISSING_TARGET_VERSION' };
+  }
+  if (PRECACHE_VERSION !== UNSTAMPED_PLACEHOLDER && data.targetVersion !== PRECACHE_VERSION) {
+    return { valid: false, reason: 'VERSION_MISMATCH' };
+  }
+  return { valid: true };
+}
+
+function validateCleanupPayload(data, sourceOrigin) {
+  if (sourceOrigin && sourceOrigin !== self.location.origin) {
+    return { valid: false, reason: 'ORIGIN_MISMATCH' };
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { valid: false, reason: 'INVALID_PAYLOAD' };
+  }
+  if (data.type !== SW_MSG_CLEANUP_CACHES) {
+    return { valid: false, reason: 'INVALID_TYPE' };
+  }
+  if (!Array.isArray(data.activeClientVersions)) {
+    return { valid: false, reason: 'INVALID_ACTIVE_VERSIONS' };
+  }
+  const activeClientVersions = [];
+  for (const item of data.activeClientVersions) {
+    if (!isValidBuildVersion(item)) {
+      return { valid: false, reason: 'INVALID_VERSION_ENTRY' };
+    }
+    activeClientVersions.push(item);
+  }
+  if (
+    typeof data.reportedClientCount !== 'number' ||
+    !Number.isInteger(data.reportedClientCount) ||
+    data.reportedClientCount < 0
+  ) {
+    return { valid: false, reason: 'INVALID_CLIENT_COUNT' };
+  }
+  if (typeof data.allClientsVerified !== 'boolean') {
+    return { valid: false, reason: 'INVALID_VERIFIED_FLAG' };
+  }
+  if (typeof data.hasBlockingExam !== 'boolean') {
+    return { valid: false, reason: 'INVALID_BLOCKING_EXAM_FLAG' };
+  }
+  const retainUnusedCount =
+    typeof data.retainUnusedCount === 'number' &&
+    Number.isInteger(data.retainUnusedCount) &&
+    data.retainUnusedCount >= 0
+      ? data.retainUnusedCount
+      : 0;
+
+  return {
+    valid: true,
+    message: {
+      activeClientVersions,
+      reportedClientCount: data.reportedClientCount,
+      allClientsVerified: data.allClientsVerified,
+      hasBlockingExam: data.hasBlockingExam,
+      retainUnusedCount
+    }
+  };
+}
+
+async function runSafeCacheCleanup(msg) {
+  const allCacheNames = await caches.keys();
+  const uniqueNames = Array.from(new Set(allCacheNames));
+
+  if (!isValidBuildVersion(PRECACHE_VERSION) || PRECACHE_VERSION === UNSTAMPED_PLACEHOLDER) {
+    return { deleted: [], kept: uniqueNames, skippedReason: 'INVALID_CURRENT_VERSION' };
+  }
+  if (msg.hasBlockingExam) {
+    return { deleted: [], kept: uniqueNames, skippedReason: 'ACTIVE_EXAM_IN_PROGRESS' };
+  }
+  if (!msg.allClientsVerified) {
+    return { deleted: [], kept: uniqueNames, skippedReason: 'CLIENTS_NOT_FULLY_VERIFIED' };
+  }
+
+  const liveClients = await self.clients.matchAll({
+    type: 'window',
+    includeUncontrolled: true
+  });
+  if (msg.reportedClientCount < liveClients.length) {
+    return { deleted: [], kept: uniqueNames, skippedReason: 'UNREPORTED_LIVE_WINDOW_CLIENT' };
+  }
+
+  const protectedNames = new Set([PRECACHE_NAME, RUNTIME_CACHE_NAME]);
+  for (const ver of msg.activeClientVersions) {
+    if (isValidBuildVersion(ver)) {
+      protectedNames.add(`${PRECACHE_PREFIX}${ver}`);
+    }
+  }
+
+  const toKeep = [];
+  const unusedPrecaches = [];
+  for (const name of uniqueNames) {
+    if (!name.startsWith(PRECACHE_PREFIX) || protectedNames.has(name)) {
+      toKeep.push(name);
+    } else {
+      unusedPrecaches.push(name);
+    }
+  }
+
+  const retainCount = Math.max(0, msg.retainUnusedCount || 0);
+  const toDelete =
+    retainCount > 0
+      ? unusedPrecaches.slice(0, Math.max(0, unusedPrecaches.length - retainCount))
+      : unusedPrecaches;
+  const retained = retainCount > 0 ? unusedPrecaches.slice(-retainCount) : [];
+
+  const deleted = [];
+  for (const name of toDelete) {
+    try {
+      const ok = await caches.delete(name);
+      if (ok) deleted.push(name);
+    } catch {
+      /* Giữ nguyên nếu xóa thất bại */
+    }
+  }
+
+  return {
+    deleted,
+    kept: [...toKeep, ...retained],
+    skippedReason: null
+  };
+}
+
 self.addEventListener('install', (event) => {
+  // AUD-02: KHÔNG gọi self.skipWaiting() trong install.
+  // SW mới dừng ở trạng thái waiting sau khi precache xong để tránh gián đoạn phiên thi đang chạy.
   event.waitUntil(precacheFromManifest());
-  // Giữ nguyên chính sách skipWaiting hiện hữu (controlled update thuộc phạm vi AUD-02)
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  // AUD-01: Không xóa cache cũ quyết liệt và không chạm cache ngoài phạm vi ứng dụng
-  // để tránh phá hủy chunk của phiên thi đang mở; chính sách dọn cache theo client thuộc AUD-02.
+  // AUD-02: Không xóa cache cũ ngay khi activate vì các tab đang mở có thể còn tải asset build cũ
+  // trước khi reload an toàn. Cleanup được thực hiện có kiểm chứng qua TDY_SW_CLEANUP_CACHES.
   event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  const sourceOrigin = getMessageSourceOrigin(event);
+
+  if (data && typeof data === 'object' && data.type === SW_MSG_GET_VERSION) {
+    if (sourceOrigin && sourceOrigin !== self.location.origin) {
+      replyToMessage(event, { type: SW_MSG_ACK, ok: false, reason: 'ORIGIN_MISMATCH' });
+      return;
+    }
+    replyToMessage(event, {
+      type: SW_MSG_VERSION_REPLY,
+      version: PRECACHE_VERSION,
+      cacheName: PRECACHE_NAME
+    });
+    return;
+  }
+
+  if (data && typeof data === 'object' && data.type === SW_MSG_SKIP_WAITING) {
+    const check = validateSkipWaitingPayload(data, sourceOrigin);
+    if (!check.valid) {
+      replyToMessage(event, {
+        type: SW_MSG_ACK,
+        ok: false,
+        action: 'skipWaiting',
+        reason: check.reason
+      });
+      return;
+    }
+    event.waitUntil(
+      self.skipWaiting().then(() => {
+        replyToMessage(event, {
+          type: SW_MSG_ACK,
+          ok: true,
+          action: 'skipWaiting',
+          version: PRECACHE_VERSION
+        });
+      })
+    );
+    return;
+  }
+
+  if (data && typeof data === 'object' && data.type === SW_MSG_CLEANUP_CACHES) {
+    const check = validateCleanupPayload(data, sourceOrigin);
+    if (!check.valid) {
+      replyToMessage(event, {
+        type: SW_MSG_ACK,
+        ok: false,
+        action: 'cleanupCaches',
+        reason: check.reason
+      });
+      return;
+    }
+    event.waitUntil(
+      runSafeCacheCleanup(check.message).then((result) => {
+        replyToMessage(event, {
+          type: SW_MSG_ACK,
+          ok: true,
+          action: 'cleanupCaches',
+          ...result
+        });
+      })
+    );
+    return;
+  }
+
+  replyToMessage(event, {
+    type: SW_MSG_ACK,
+    ok: false,
+    reason: 'UNKNOWN_MESSAGE'
+  });
 });
 
 self.addEventListener('fetch', (event) => {
@@ -181,32 +425,32 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname === '/sw.js' || url.pathname === PRECACHE_MANIFEST_URL) return;
   }
 
-  // 1. Điều hướng SPA (same-origin): Network-First, fallback về index.html trong PRECACHE_NAME
+  // 1. Điều hướng SPA (same-origin): Precache-First khóa chặt theo PRECACHE_NAME của SW đang active
+  // (tránh lấy nhầm index.html của bản Build B đang waiting khi tab đang thi F5 -> zero split-brain).
   if (event.request.mode === 'navigate' && isSameOrigin) {
     event.respondWith(
       (async () => {
-        try {
-          const networkResponse = await fetch(event.request);
-          if (isCacheableResponse('/index.html', networkResponse)) {
-            const copy = networkResponse.clone();
-            caches
-              .open(PRECACHE_NAME)
-              .then((cache) => cache.put('/index.html', copy))
-              .catch(() => {});
-            return networkResponse;
-          }
-        } catch {
-          // Rơi xuống fallback cache khi offline hoặc lỗi mạng
-        }
-
         const precache = await caches.open(PRECACHE_NAME);
         const cachedIndex =
           (await precache.match('/index.html')) ||
-          (await precache.match('/')) ||
-          (await caches.match('/index.html'));
+          (await precache.match('/'));
 
         if (cachedIndex && isExpectedContentType('/index.html', cachedIndex.headers.get('content-type'))) {
           return cachedIndex;
+        }
+
+        try {
+          const networkResponse = await fetch(event.request);
+          if (isCacheableResponse('/index.html', networkResponse)) {
+            return networkResponse;
+          }
+        } catch {
+          // Rơi xuống fallback cache cũ hoặc trang ngoại tuyến
+        }
+
+        const anyCachedIndex = await caches.match('/index.html');
+        if (anyCachedIndex && isExpectedContentType('/index.html', anyCachedIndex.headers.get('content-type'))) {
+          return anyCachedIndex;
         }
 
         return new Response(OFFLINE_FALLBACK_HTML, {

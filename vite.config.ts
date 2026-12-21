@@ -103,6 +103,23 @@ function precacheManifestPlugin(): Plugin {
       );
       fs.writeFileSync(swPath, stampedSw, 'utf8');
 
+      // Gắn mã phiên bản build vào meta tag của dist/index.html để từng tab nhận diện chính xác build version đang chạy
+      const indexPath = path.join(outDir, 'index.html');
+      if (!fs.existsSync(indexPath)) {
+        throw new Error(`[tdy-precache-manifest] Thiếu tệp index.html sau build: ${indexPath}`);
+      }
+      const indexContent = fs.readFileSync(indexPath, 'utf8');
+      if (!indexContent.includes(PRECACHE_VERSION_PLACEHOLDER)) {
+        throw new Error(
+          `[tdy-precache-manifest] Không tìm thấy placeholder "${PRECACHE_VERSION_PLACEHOLDER}" trong dist/index.html.`
+        );
+      }
+      const stampedIndex = indexContent.replaceAll(
+        PRECACHE_VERSION_PLACEHOLDER,
+        generatedManifest.version
+      );
+      fs.writeFileSync(indexPath, stampedIndex, 'utf8');
+
       // Kiểm định toàn diện manifest đối chiếu trực tiếp với hệ thống tệp dist/
       const distFiles = new Set<string>();
       walkDistFiles(outDir, outDir, distFiles);

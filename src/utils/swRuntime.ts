@@ -7,6 +7,16 @@ import {
   validatePrecacheManifest,
   type PrecacheManifest
 } from './swPrecache';
+import {
+  SW_MSG_ACK,
+  SW_MSG_CLEANUP_CACHES,
+  SW_MSG_GET_VERSION,
+  SW_MSG_SKIP_WAITING,
+  SW_MSG_VERSION_REPLY,
+  planSafeCacheCleanup,
+  validateCleanupCachesMessage,
+  validateSkipWaitingMessage
+} from './swUpdateProtocol';
 
 export interface SimpleResponse {
   ok: boolean;
@@ -30,6 +40,7 @@ export interface SimpleCacheStorage {
   open(cacheName: string): Promise<SimpleCache>;
   match(key: string): Promise<SimpleResponse | undefined>;
   delete(cacheName: string): Promise<boolean>;
+  keys?: () => Promise<string[]>;
 }
 
 export interface SimpleRequest {
@@ -209,31 +220,29 @@ export async function handleSwFetch(
     }
   }
 
-  // 1. Điều hướng SPA (chỉ áp dụng same-origin): Network-First, fallback về index.html trong PRECACHE_NAME
+  // 1. Điều hướng SPA (chỉ áp dụng same-origin): Precache-First khóa theo env.precacheName (chống split-brain khi Build mới đang waiting)
   if (request.mode === 'navigate' && isSameOrigin) {
-    try {
-      const networkRes = await env.fetch(request.url);
-      if (isResponseCacheable('/index.html', networkRes)) {
-        try {
-          const precache = await env.caches.open(env.precacheName);
-          await precache.put('/index.html', networkRes.clone());
-        } catch {
-          /* Không làm hỏng điều hướng nếu ghi cache thất bại (vd hết quota) */
-        }
-        return networkRes;
-      }
-    } catch {
-      /* Offline hoặc lỗi mạng -> chuyển sang fallback precache */
-    }
-
     const precache = await env.caches.open(env.precacheName);
     const cachedIndex =
       (await precache.match('/index.html')) ??
-      (await precache.match('/')) ??
-      (await env.caches.match('/index.html'));
+      (await precache.match('/'));
 
     if (cachedIndex && isExpectedContentTypeForUrl('/index.html', getResponseContentType(cachedIndex))) {
       return cachedIndex;
+    }
+
+    try {
+      const networkRes = await env.fetch(request.url);
+      if (isResponseCacheable('/index.html', networkRes)) {
+        return networkRes;
+      }
+    } catch {
+      /* Offline hoặc lỗi mạng -> rơi xuống fallback cache cũ hoặc HTML 503 */
+    }
+
+    const anyCachedIndex = await env.caches.match('/index.html');
+    if (anyCachedIndex && isExpectedContentTypeForUrl('/index.html', getResponseContentType(anyCachedIndex))) {
+      return anyCachedIndex;
     }
 
     return createSimpleResponse(OFFLINE_FALLBACK_HTML, {
@@ -375,4 +384,117 @@ export async function handleSwFetch(
 
   // 6. Các request cross-origin không thuộc ứng dụng: bỏ qua hoàn toàn
   return null;
+}
+
+export interface SwMessageContext {
+  origin: string;
+  precacheVersion: string;
+  precacheName: string;
+  caches: SimpleCacheStorage;
+  skipWaiting: () => Promise<void>;
+  getLiveWindowClientCount: () => Promise<number>;
+}
+
+export interface SwMessageReply {
+  type: string;
+  ok?: boolean;
+  action?: 'skipWaiting' | 'cleanupCaches';
+  version?: string;
+  cacheName?: string;
+  reason?: string | null;
+  deleted?: string[];
+  kept?: string[];
+  skippedReason?: string | null;
+}
+
+/**
+ * Xử lý sự kiện message trong Service Worker (đồng nhất 100% với public/sw.js).
+ */
+export async function handleSwMessage(
+  data: unknown,
+  sourceOrigin: string | null,
+  ctx: SwMessageContext
+): Promise<SwMessageReply> {
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const type = (data as Record<string, unknown>).type;
+
+    if (type === SW_MSG_GET_VERSION) {
+      if (sourceOrigin && sourceOrigin !== ctx.origin) {
+        return { type: SW_MSG_ACK, ok: false, reason: 'ORIGIN_MISMATCH' };
+      }
+      return {
+        type: SW_MSG_VERSION_REPLY,
+        version: ctx.precacheVersion,
+        cacheName: ctx.precacheName
+      };
+    }
+
+    if (type === SW_MSG_SKIP_WAITING) {
+      const check = validateSkipWaitingMessage(data, ctx.precacheVersion, sourceOrigin, ctx.origin);
+      if (!check.valid) {
+        return {
+          type: SW_MSG_ACK,
+          ok: false,
+          action: 'skipWaiting',
+          reason: check.reason ?? 'INVALID_MESSAGE'
+        };
+      }
+      await ctx.skipWaiting();
+      return {
+        type: SW_MSG_ACK,
+        ok: true,
+        action: 'skipWaiting',
+        version: ctx.precacheVersion
+      };
+    }
+
+    if (type === SW_MSG_CLEANUP_CACHES) {
+      const check = validateCleanupCachesMessage(data, sourceOrigin, ctx.origin);
+      if (!check.valid || !check.message) {
+        return {
+          type: SW_MSG_ACK,
+          ok: false,
+          action: 'cleanupCaches',
+          reason: check.reason ?? 'INVALID_MESSAGE'
+        };
+      }
+      const cacheNames = ctx.caches.keys ? await ctx.caches.keys() : [];
+      const liveWindowClientCount = await ctx.getLiveWindowClientCount();
+      const plan = planSafeCacheCleanup({
+        cacheNames,
+        currentVersion: ctx.precacheVersion,
+        activeClientVersions: check.message.activeClientVersions,
+        allClientsVerified: check.message.allClientsVerified,
+        reportedClientCount: check.message.reportedClientCount,
+        liveWindowClientCount,
+        hasBlockingExam: check.message.hasBlockingExam,
+        retainUnusedCount: check.message.retainUnusedCount
+      });
+
+      const deleted: string[] = [];
+      for (const name of plan.toDelete) {
+        try {
+          const ok = await ctx.caches.delete(name);
+          if (ok) deleted.push(name);
+        } catch {
+          /* Giữ nguyên nếu xóa lỗi */
+        }
+      }
+
+      return {
+        type: SW_MSG_ACK,
+        ok: true,
+        action: 'cleanupCaches',
+        deleted,
+        kept: plan.toKeep,
+        skippedReason: plan.skippedReason
+      };
+    }
+  }
+
+  return {
+    type: SW_MSG_ACK,
+    ok: false,
+    reason: 'UNKNOWN_MESSAGE'
+  };
 }

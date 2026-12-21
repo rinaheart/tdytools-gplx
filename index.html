@@ -10,6 +10,7 @@
     <meta name="theme-color" content="#2563eb" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#090d16" media="(prefers-color-scheme: dark)" />
     <meta name="description" content="Web App Luyện thi sát hạch lý thuyết lái xe ô tô Hạng B chuẩn 600 câu Cục CSGT 2025 và Công văn 2262/CSGT-P5" />
+    <meta name="tdy-build-version" content="__PRECACHE_VERSION__" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' blob: https://fonts.googleapis.com https://fonts.gstatic.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self';" />
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -33,12 +34,5 @@
   <body class="bg-[var(--bg-app)] text-[var(--text-main)] min-h-screen antialiased selection:bg-blue-500 selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js').catch(err => console.log('SW registration error', err));
-        });
-      }
-    </script>
   </body>
 </html>

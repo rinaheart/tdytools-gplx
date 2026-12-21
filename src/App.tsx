@@ -1,6 +1,8 @@
-import React, { Suspense, lazy, useCallback, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useApp } from './context/AppContext';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
+import { SwUpdateBanner } from './components/SwUpdateBanner';
+import { swUpdateController } from './utils/swUpdateController';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
 import { PracticeView } from './components/PracticeView';
@@ -41,6 +43,29 @@ export const AppContent: React.FC = () => {
     updateCramSession,
     setView
   } = useApp();
+
+  useEffect(() => {
+    const isCramExamStage =
+      cramSession?.status === 'active' &&
+      (cramSession.currentStage === 'exam-1' || cramSession.currentStage === 'exam-2');
+    const inExamView =
+      currentView === 'exam' || (currentView === 'cram' && Boolean(isCramExamStage));
+
+    // Chỉ gắn localActiveExamId khi chính tab hiện tại đang mở màn hình làm bài.
+    // Phiên thi dở lưu trong IndexedDB vẫn luôn được chặn an toàn qua kiểm tra trực tiếp
+    // GplxDatabase_v1 (db-active-exam), tránh stale React state ở tab khác sau khi tab thi đã nộp bài.
+    let activeExamId: string | null = null;
+    if (currentView === 'exam' && activeSession && !activeSession.isSubmitted) {
+      activeExamId = activeSession.examId;
+    } else if (currentView === 'cram' && isCramExamStage && cramSession?.activeCramExam) {
+      activeExamId = `cram:${cramSession.id}`;
+    }
+
+    swUpdateController.setLocalExamState({
+      activeExamId,
+      inExamView
+    });
+  }, [activeSession, cramSession, currentView]);
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-[var(--bg-app)] text-[var(--text-main)] transition-colors duration-200">
@@ -136,6 +161,8 @@ export const AppContent: React.FC = () => {
           )}
         </main>
       </div>
+
+      <SwUpdateBanner />
     </div>
   );
 };

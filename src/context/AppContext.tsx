@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useState, useMemo, useRef, useCallback } from 'react';
 import type {
   Question,
   ExamProfile,
@@ -8,9 +8,7 @@ import type {
   ReadinessMetrics,
   NextBestAction,
   QuestionStatus,
-  BackupData,
   ActivityMode,
-  AttemptRecord,
   CramSession
 } from '../types/quiz';
 import {
@@ -24,7 +22,8 @@ import {
   getFixedExamNumber,
   saveActiveSession,
   getActiveSession,
-  clearActiveSession
+  clearActiveSession,
+  flushActiveSessionWrites
 } from '../services/examEngine';
 import {
   recordAttempt,
@@ -35,8 +34,13 @@ import {
   loadActiveCramSession,
   saveCramSession
 } from '../services/cramEngine';
+import {
+  exportBackupData,
+  importBackupData
+} from '../services/backupService';
 import { db } from '../db/dexie';
 import { scrollToTop } from '../utils/quizUx';
+import { formatStorageErrorMessage, type StorageErrorContext } from '../utils/storageError';
 
 import rawQuestions from '../../data/questions.json';
 import rawManifest from '../../data/manifest.json';
@@ -53,6 +57,14 @@ export type AppView =
   | 'search'
   | 'settings'
   | 'cram';
+
+export type DbInitStatus = 'loading' | 'ready' | 'error';
+
+export interface StorageAlert {
+  id: number;
+  message: string;
+  severity: 'error' | 'warning';
+}
 
 export interface PracticeFilter {
   chapterId?: number;
@@ -75,25 +87,30 @@ export interface AppContextType {
   selectedExamResult: ExamRecord | null;
   readiness: ReadinessMetrics;
   nextAction: NextBestAction;
+  dbStatus: DbInitStatus;
+  dbInitError: string | null;
+  storageAlert: StorageAlert | null;
 
   setView: (view: AppView) => void;
   toggleDarkMode: () => void;
   setPracticeFilter: React.Dispatch<React.SetStateAction<PracticeFilter>>;
+  retryInitDb: () => Promise<void>;
+  dismissStorageAlert: () => void;
   answerQuestion: (
     questionId: string,
     selectedOptionId: number,
     context?: { mode?: ActivityMode; sessionId?: string; examId?: string }
   ) => Promise<void>;
   toggleBookmark: (questionId: string) => Promise<void>;
-  startRandomExam: () => void;
-  startFixedExam: (examNumber: number) => void;
+  startRandomExam: () => Promise<void>;
+  startFixedExam: (examNumber: number) => Promise<void>;
   recordExamAnswer: (questionId: string, optionId: number | undefined) => void;
   toggleExamFlag: (questionId: string) => void;
   submitExam: () => Promise<void>;
   resumeExamSession: () => void;
   cancelActiveSession: () => Promise<void>;
   viewExamResult: (record: ExamRecord) => void;
-  startCram: () => void;
+  startCram: () => Promise<void>;
   exitCram: () => void;
   updateCramSession: (session: CramSession) => Promise<void>;
   resetAllProgress: () => Promise<void>;
@@ -113,6 +130,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeSession, setActiveSession] = useState<ActiveExamSession | null>(null);
   const [cramSession, setCramSession] = useState<CramSession | null>(null);
   const [currentView, setCurrentView] = useState<AppView>('dashboard');
+  const [dbStatus, setDbStatus] = useState<DbInitStatus>('loading');
+  const [dbInitError, setDbInitError] = useState<string | null>(null);
+  const [storageAlert, setStorageAlert] = useState<StorageAlert | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem('tdy_theme');
@@ -127,47 +147,108 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [selectedExamResult, setSelectedExamResult] = useState<ExamRecord | null>(null);
 
-  const reloadGlobalStateFromDb = async () => {
+  const isMountedRef = useRef<boolean>(true);
+  const initRequestIdRef = useRef<number>(0);
+  const activeSessionRef = useRef<ActiveExamSession | null>(null);
+  const lastPersistedSessionRef = useRef<ActiveExamSession | null>(null);
+  const sessionWriteSeqRef = useRef<number>(0);
+  const isSubmittingExamRef = useRef<boolean>(false);
+
+  const reportStorageError = useCallback((err: unknown, context: StorageErrorContext) => {
+    console.error(`[StorageError:${context}]`, err);
+    if (!isMountedRef.current) return;
+    setStorageAlert({
+      id: Date.now(),
+      message: formatStorageErrorMessage(err, context),
+      severity: 'error'
+    });
+  }, []);
+
+  const dismissStorageAlert = useCallback(() => {
+    setStorageAlert(null);
+  }, []);
+
+  const reloadGlobalStateFromDb = useCallback(async () => {
     const [allProgress, history] = await Promise.all([
       db.progress.toArray(),
       db.examHistory.toArray()
     ]);
+    if (!isMountedRef.current) return;
     const pMap = new Map<string, UserProgressItem>();
     for (const p of allProgress) {
       pMap.set(p.questionId, p);
     }
     setProgressMap(pMap);
     setExamHistory(history.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()));
-  };
+  }, []);
+
+  const initializeDb = useCallback(async () => {
+    const requestId = ++initRequestIdRef.current;
+    setDbStatus('loading');
+    setDbInitError(null);
+
+    try {
+      await db.open();
+      const [allProgress, history, session, activeCram] = await Promise.all([
+        db.progress.toArray(),
+        db.examHistory.toArray(),
+        getActiveSession(),
+        loadActiveCramSession()
+      ]);
+
+      if (!isMountedRef.current || initRequestIdRef.current !== requestId) {
+        return;
+      }
+
+      const pMap = new Map<string, UserProgressItem>();
+      for (const p of allProgress) {
+        pMap.set(p.questionId, p);
+      }
+      setProgressMap(pMap);
+      setExamHistory(
+        history.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime())
+      );
+
+      const resumableSession = session && !session.isSubmitted ? session : null;
+      activeSessionRef.current = resumableSession;
+      lastPersistedSessionRef.current = resumableSession;
+      setActiveSession(resumableSession);
+
+      setCramSession(activeCram && activeCram.status === 'active' ? activeCram : null);
+      setDbStatus('ready');
+    } catch (err: unknown) {
+      console.error('Failed to initialize IndexedDB:', err);
+      if (!isMountedRef.current || initRequestIdRef.current !== requestId) {
+        return;
+      }
+      setDbInitError(formatStorageErrorMessage(err, 'init'));
+      setDbStatus('error');
+    }
+  }, []);
 
   useEffect(() => {
-    async function initDb() {
-      await reloadGlobalStateFromDb();
-
-      const session = await getActiveSession();
-      if (session && !session.isSubmitted) {
-        setActiveSession(session);
-      }
-
-      const activeCram = await loadActiveCramSession();
-      if (activeCram && activeCram.status === 'active') {
-        setCramSession(activeCram);
-      }
-    }
-    initDb();
-  }, []);
+    isMountedRef.current = true;
+    void initializeDb();
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, [initializeDb]);
 
   useEffect(() => {
     scrollToTop('auto');
   }, [currentView]);
 
   useEffect(() => {
-    if (darkMode) {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('tdy_theme', 'dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('tdy_theme', 'light');
+    try {
+      if (darkMode) {
+        document.documentElement.classList.add('dark');
+        localStorage.setItem('tdy_theme', 'dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+        localStorage.setItem('tdy_theme', 'light');
+      }
+    } catch {
+      /* Bỏ qua lỗi ghi localStorage ở chế độ riêng tư */
     }
   }, [darkMode]);
 
@@ -195,38 +276,67 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     selectedOptionId: number,
     context?: { mode?: ActivityMode; sessionId?: string; examId?: string }
   ) => {
+    if (dbStatus !== 'ready') return;
     const mode: ActivityMode = context?.mode || 'practice';
-    const updated = await recordAttempt({
-      questionId,
-      selectedOptionId,
-      mode,
-      sessionId: context?.sessionId,
-      examId: context?.examId
-    });
+    try {
+      const updated = await recordAttempt({
+        questionId,
+        selectedOptionId,
+        mode,
+        sessionId: context?.sessionId,
+        examId: context?.examId
+      });
 
-    setProgressMap(prev => {
-      const next = new Map(prev);
-      next.set(questionId, updated);
-      return next;
-    });
-  };
-
-  const handleToggleBookmark = async (questionId: string) => {
-    await dbToggleBookmark(questionId);
-    const item = await db.progress.get(questionId);
-    if (item) {
+      if (!isMountedRef.current) return;
       setProgressMap(prev => {
         const next = new Map(prev);
-        next.set(questionId, item);
+        next.set(questionId, updated);
         return next;
       });
+    } catch (err: unknown) {
+      reportStorageError(err, 'save-progress');
     }
   };
 
-  const startRandomExam = () => {
+  const handleToggleBookmark = async (questionId: string) => {
+    if (dbStatus !== 'ready') return;
+    try {
+      await dbToggleBookmark(questionId);
+      const item = await db.progress.get(questionId);
+      if (item && isMountedRef.current) {
+        setProgressMap(prev => {
+          const next = new Map(prev);
+          next.set(questionId, item);
+          return next;
+        });
+      }
+    } catch (err: unknown) {
+      reportStorageError(err, 'save-progress');
+    }
+  };
+
+  const startExamSession = async (newSession: ActiveExamSession) => {
+    if (dbStatus !== 'ready') {
+      reportStorageError(new Error('Database is not ready'), 'init');
+      return;
+    }
+    try {
+      const saved = await saveActiveSession(newSession, { mode: 'replace' });
+      if (!saved || !isMountedRef.current) return;
+      activeSessionRef.current = newSession;
+      lastPersistedSessionRef.current = newSession;
+      setActiveSession(newSession);
+      setStorageAlert(null);
+      setCurrentView('exam');
+    } catch (err: unknown) {
+      reportStorageError(err, 'save-session');
+    }
+  };
+
+  const startRandomExam = async () => {
     const qIds = generateExam(profile, questions);
     const newSession: ActiveExamSession = {
-      examId: `exam_${Date.now()}`,
+      examId: `exam_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       profileId: profile.id,
       title: `Đề thi ngẫu nhiên #${Math.floor(100 + Math.random() * 900)}`,
       questionBankVersionId: profile.questionBankVersionId,
@@ -236,15 +346,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       answers: {},
       isSubmitted: false
     };
-    setActiveSession(newSession);
-    saveActiveSession(newSession);
-    setCurrentView('exam');
+    await startExamSession(newSession);
   };
 
-  const startFixedExam = (examNumber: number) => {
+  const startFixedExam = async (examNumber: number) => {
     const qIds = generateFixedTrainingExam(examNumber, profile, questions);
     const newSession: ActiveExamSession = {
-      examId: `fixed_exam_${examNumber}_${Date.now()}`,
+      examId: `fixed_exam_${examNumber}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       profileId: profile.id,
       title: `Đề luyện chuẩn số ${examNumber}/18`,
       fixedExamNumber: examNumber,
@@ -255,66 +363,114 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       answers: {},
       isSubmitted: false
     };
-    setActiveSession(newSession);
-    saveActiveSession(newSession);
-    setCurrentView('exam');
+    await startExamSession(newSession);
+  };
+
+  const persistActiveSessionUpdate = (updated: ActiveExamSession) => {
+    const writeSeq = ++sessionWriteSeqRef.current;
+    activeSessionRef.current = updated;
+    setActiveSession(updated);
+
+    void saveActiveSession(updated, { mode: 'update' })
+      .then(saved => {
+        if (!saved || !isMountedRef.current) return;
+        if (activeSessionRef.current?.examId === updated.examId) {
+          lastPersistedSessionRef.current = updated;
+        }
+      })
+      .catch((err: unknown) => {
+        if (!isMountedRef.current) return;
+        reportStorageError(err, 'save-session');
+        if (sessionWriteSeqRef.current === writeSeq) {
+          const rollback = lastPersistedSessionRef.current;
+          if (rollback && rollback.examId === updated.examId) {
+            activeSessionRef.current = rollback;
+            setActiveSession(rollback);
+          }
+        }
+      });
   };
 
   const recordExamAnswer = (questionId: string, optionId: number | undefined) => {
-    if (!activeSession || activeSession.isSubmitted) return;
+    const current = activeSessionRef.current;
+    if (dbStatus !== 'ready' || !current || current.isSubmitted || isSubmittingExamRef.current) return;
     const updated: ActiveExamSession = {
-      ...activeSession,
+      ...current,
       answers: {
-        ...activeSession.answers,
+        ...current.answers,
         [questionId]: optionId
       }
     };
-    setActiveSession(updated);
-    saveActiveSession(updated);
+    persistActiveSessionUpdate(updated);
   };
 
   const toggleExamFlag = (questionId: string) => {
-    if (!activeSession || activeSession.isSubmitted) return;
-    const existing = activeSession.flaggedQuestionIds ?? [];
+    const current = activeSessionRef.current;
+    if (dbStatus !== 'ready' || !current || current.isSubmitted || isSubmittingExamRef.current) return;
+    const existing = current.flaggedQuestionIds ?? [];
     const nextFlags = existing.includes(questionId)
       ? existing.filter(id => id !== questionId)
       : [...existing, questionId];
     const updated: ActiveExamSession = {
-      ...activeSession,
+      ...current,
       flaggedQuestionIds: nextFlags
     };
-    setActiveSession(updated);
-    saveActiveSession(updated);
+    persistActiveSessionUpdate(updated);
   };
 
   const submitExam = async () => {
-    if (!activeSession) return;
-    const isFixed = activeSession.fixedExamNumber !== undefined || activeSession.examId.startsWith('fixed_');
-    const resultRecord = await submitExamAtomically({
-      activeSession,
-      profile,
-      questions,
-      mode: 'exam',
-      examType: isFixed ? 'fixed' : 'random'
-    });
+    if (dbStatus !== 'ready' || isSubmittingExamRef.current) return;
+    isSubmittingExamRef.current = true;
 
-    await reloadGlobalStateFromDb();
-    setActiveSession(null);
-    setSelectedExamResult(resultRecord);
-    setCurrentView('result');
+    try {
+      await flushActiveSessionWrites();
+      const sessionToSubmit = activeSessionRef.current;
+      if (!sessionToSubmit) return;
+
+      const isFixed =
+        sessionToSubmit.fixedExamNumber !== undefined ||
+        sessionToSubmit.examId.startsWith('fixed_');
+      const resultRecord = await submitExamAtomically({
+        activeSession: sessionToSubmit,
+        profile,
+        questions,
+        mode: 'exam',
+        examType: isFixed ? 'fixed' : 'random'
+      });
+
+      await reloadGlobalStateFromDb();
+      if (!isMountedRef.current) return;
+      activeSessionRef.current = null;
+      lastPersistedSessionRef.current = null;
+      setActiveSession(null);
+      setSelectedExamResult(resultRecord);
+      setStorageAlert(null);
+      setCurrentView('result');
+    } catch (err: unknown) {
+      reportStorageError(err, 'submit-exam');
+    } finally {
+      isSubmittingExamRef.current = false;
+    }
   };
 
   const resumeExamSession = () => {
-    if (activeSession) {
+    if (dbStatus === 'ready' && activeSessionRef.current && !activeSessionRef.current.isSubmitted) {
       setCurrentView('exam');
     }
   };
 
   const cancelActiveSession = async () => {
-    if (activeSession) {
-      await clearActiveSession(activeSession.examId);
+    const current = activeSessionRef.current;
+    if (!current || dbStatus !== 'ready') return;
+    try {
+      await clearActiveSession(current.examId);
+      if (!isMountedRef.current) return;
+      activeSessionRef.current = null;
+      lastPersistedSessionRef.current = null;
       setActiveSession(null);
       setCurrentView('dashboard');
+    } catch (err: unknown) {
+      reportStorageError(err, 'cancel-session');
     }
   };
 
@@ -324,190 +480,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resetAllProgress = async () => {
-    await db.transaction(
-      'rw',
-      [db.progress, db.examHistory, db.activeSession, db.cramSessions, db.attempts],
-      async () => {
-        await db.progress.clear();
-        await db.examHistory.clear();
-        await db.activeSession.clear();
-        await db.cramSessions.clear();
-        await db.attempts.clear();
-      }
-    );
-    setProgressMap(new Map());
-    setExamHistory([]);
-    setActiveSession(null);
-    setCramSession(null);
-    setSelectedExamResult(null);
-    setCurrentView('dashboard');
-  };
-
-  const exportBackup = async () => {
-    const [allProgress, history, attempts, cramSessions] = await Promise.all([
-      db.progress.toArray(),
-      db.examHistory.toArray(),
-      db.attempts.toArray(),
-      db.cramSessions.toArray()
-    ]);
-
-    const progressRecord: Record<string, UserProgressItem> = {};
-    const bookmarks: string[] = [];
-    for (const p of allProgress) {
-      progressRecord[p.questionId] = p;
-      if (p.isBookmarked) bookmarks.push(p.questionId);
-    }
-
-    const backupData: BackupData = {
-      schemaVersion: 2,
-      appVersion: '1.3.0',
-      exportedAt: new Date().toISOString(),
-      progress: progressRecord,
-      examHistory: history,
-      attempts,
-      cramSessions,
-      bookmarks,
-      settings: {
-        darkMode
-      }
-    };
-
-    const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `tdytools-gplx-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const importBackup = async (jsonString: string): Promise<{ success: boolean; message: string }> => {
+    if (dbStatus !== 'ready') return;
     try {
-      if (typeof jsonString !== 'string' || jsonString.length > 5 * 1024 * 1024) {
-        return { success: false, message: 'Dung lượng file sao lưu vượt quá giới hạn cho phép (tối đa 5MB).' };
-      }
-
-      let rawData: unknown;
-      try {
-        rawData = JSON.parse(jsonString);
-      } catch (parseErr: unknown) {
-        const msg = parseErr instanceof Error ? parseErr.message : String(parseErr);
-        return { success: false, message: `Lỗi phân tích cú pháp JSON: ${msg}` };
-      }
-
-      if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
-        return { success: false, message: 'File sao lưu không hợp lệ (không phải JSON object).' };
-      }
-
-      const data = rawData as Record<string, unknown>;
-
-      if (data.schemaVersion !== 1 && data.schemaVersion !== 2) {
-        return { success: false, message: 'Phiên bản schema sao lưu không được hỗ trợ (chỉ hỗ trợ v1 và v2).' };
-      }
-
-      if (!data.progress || typeof data.progress !== 'object' || Array.isArray(data.progress)) {
-        return { success: false, message: 'Dữ liệu tiến độ học (progress) bị thiếu hoặc không đúng định dạng.' };
-      }
-
-      if (!Array.isArray(data.examHistory)) {
-        return { success: false, message: 'Dữ liệu lịch sử thi (examHistory) không phải dạng danh sách.' };
-      }
-
-      const bookmarkSet = new Set<string>(
-        Array.isArray(data.bookmarks)
-          ? data.bookmarks.filter((b): b is string => typeof b === 'string')
-          : []
-      );
-
-      const progressEntries = Object.values(data.progress as Record<string, unknown>);
-      const validProgressItems: UserProgressItem[] = [];
-      for (const item of progressEntries) {
-        if (!item || typeof item !== 'object') continue;
-        const p = item as Record<string, unknown>;
-        if (typeof p.questionId === 'string' && p.questionId.length > 0) {
-          const progItem = item as UserProgressItem;
-          if (bookmarkSet.has(progItem.questionId)) {
-            progItem.isBookmarked = true;
-          }
-          validProgressItems.push(progItem);
-        }
-      }
-
-      const validExamHistory: ExamRecord[] = [];
-      for (const exam of data.examHistory) {
-        if (!exam || typeof exam !== 'object') continue;
-        const e = exam as Record<string, unknown>;
-        if (typeof e.id === 'string' && typeof e.score === 'number') {
-          validExamHistory.push(exam as ExamRecord);
-        }
-      }
-
-      const validAttempts: AttemptRecord[] = [];
-      if (Array.isArray(data.attempts)) {
-        for (const att of data.attempts) {
-          if (!att || typeof att !== 'object') continue;
-          const a = att as Record<string, unknown>;
-          if (typeof a.id === 'string' && typeof a.questionId === 'string') {
-            validAttempts.push(att as AttemptRecord);
-          }
-        }
-      }
-
-      const validCramSessions: CramSession[] = [];
-      if (Array.isArray(data.cramSessions)) {
-        for (const cs of data.cramSessions) {
-          if (!cs || typeof cs !== 'object') continue;
-          const c = cs as Record<string, unknown>;
-          if (typeof c.id === 'string' && c.mode === 'cram-120') {
-            validCramSessions.push(cs as CramSession);
-          }
-        }
-      }
-
       await db.transaction(
         'rw',
-        [db.progress, db.examHistory, db.attempts, db.cramSessions, db.activeSession],
+        [db.progress, db.examHistory, db.activeSession, db.cramSessions, db.attempts],
         async () => {
           await db.progress.clear();
           await db.examHistory.clear();
-          await db.attempts.clear();
-          await db.cramSessions.clear();
           await db.activeSession.clear();
-
-          if (validProgressItems.length > 0) await db.progress.bulkPut(validProgressItems);
-          if (validExamHistory.length > 0) await db.examHistory.bulkPut(validExamHistory);
-          if (validAttempts.length > 0) await db.attempts.bulkPut(validAttempts);
-          if (validCramSessions.length > 0) await db.cramSessions.bulkPut(validCramSessions);
+          await db.cramSessions.clear();
+          await db.attempts.clear();
         }
       );
-
-      if (data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) {
-        const s = data.settings as Record<string, unknown>;
-        if (typeof s.darkMode === 'boolean') {
-          setDarkMode(s.darkMode);
-        }
-      }
-
-      await reloadGlobalStateFromDb();
+      if (!isMountedRef.current) return;
+      activeSessionRef.current = null;
+      lastPersistedSessionRef.current = null;
+      setProgressMap(new Map());
+      setExamHistory([]);
       setActiveSession(null);
-      const activeCram = await loadActiveCramSession();
-      setCramSession(activeCram && activeCram.status === 'active' ? activeCram : null);
-
-      return {
-        success: true,
-        message: `Khôi phục thành công ${validProgressItems.length} tiến độ câu hỏi, ${validAttempts.length} lượt trả lời và ${validExamHistory.length} bài thi!`
-      };
+      setCramSession(null);
+      setSelectedExamResult(null);
+      setCurrentView('dashboard');
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      return { success: false, message: `Lỗi khôi phục dữ liệu: ${message}` };
+      reportStorageError(err, 'reset');
     }
   };
 
-  const startCram = () => {
-    const newSession = startCramSession(profile, questions, progressMap, examHistory);
-    setCramSession(newSession);
-    saveCramSession(newSession);
-    setCurrentView('cram');
+  const exportBackup = async () => {
+    try {
+      const backupData = await exportBackupData(darkMode);
+      const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `tdytools-gplx-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      reportStorageError(err, 'backup-export');
+    }
+  };
+
+  const importBackup = async (jsonString: string): Promise<{ success: boolean; message: string }> => {
+    const result = await importBackupData(jsonString, questions);
+    if (!result.success) {
+      return { success: false, message: result.message };
+    }
+
+    if (result.darkMode !== undefined) {
+      setDarkMode(result.darkMode);
+    }
+
+    await reloadGlobalStateFromDb();
+    activeSessionRef.current = null;
+    lastPersistedSessionRef.current = null;
+    setActiveSession(null);
+    const activeCram = await loadActiveCramSession();
+    setCramSession(activeCram && activeCram.status === 'active' ? activeCram : null);
+
+    return {
+      success: true,
+      message: result.message
+    };
+  };
+
+  const startCram = async () => {
+    if (dbStatus !== 'ready') {
+      reportStorageError(new Error('Database is not ready'), 'init');
+      return;
+    }
+    try {
+      const newSession = startCramSession(profile, questions, progressMap, examHistory);
+      await saveCramSession(newSession);
+      if (!isMountedRef.current) return;
+      setCramSession(newSession);
+      setCurrentView('cram');
+    } catch (err: unknown) {
+      reportStorageError(err, 'save-session');
+    }
   };
 
   const exitCram = () => {
@@ -539,9 +590,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedExamResult,
         readiness,
         nextAction,
+        dbStatus,
+        dbInitError,
+        storageAlert,
         setView: setCurrentView,
         toggleDarkMode,
         setPracticeFilter,
+        retryInitDb: initializeDb,
+        dismissStorageAlert,
         answerQuestion: handleAnswerQuestion,
         toggleBookmark: handleToggleBookmark,
         startRandomExam,

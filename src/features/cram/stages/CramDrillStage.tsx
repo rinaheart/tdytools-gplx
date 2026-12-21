@@ -2,7 +2,10 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { Question, UserProgressItem } from '../../../types/quiz';
 import type { CramSession } from '../../../types/cram';
 import { PRACTICE_MODE_POLICY } from '../../../types/quiz';
-import { getCramDrillQuestions } from '../../../services/cramEngine';
+import {
+  getCramDrillQuestions,
+  resolveCriticalRepairInitialState
+} from '../../../services/cramEngine';
 import { QuestionCard } from '../../../components/QuestionCard';
 import { getOptionIndexFromKey, isShortcutBlocked, scrollToTop } from '../../../utils/quizUx';
 import {
@@ -87,28 +90,42 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
   onCompleteStage
 }) => {
   // Cố định danh sách câu hỏi của stage tại thời điểm mount để không bị nhảy thứ tự khi progressMap cập nhật
-  const [drillQuestions] = useState<Question[]>(() =>
-    getCramDrillQuestions(mode, session, questions, progressMap)
-  );
+  const [initialStageState] = useState(() => {
+    if (mode === 'critical-repair') {
+      const repair = resolveCriticalRepairInitialState(session, questions, progressMap);
+      return {
+        drillQuestions: repair.questions,
+        initialIndex: repair.initialIndex,
+        initialMistakeIds: repair.remainingIds
+      };
+    }
+
+    const list = getCramDrillQuestions(mode, session, questions, progressMap);
+    const totalCount = list.length;
+    const initialIndex =
+      mode === 'critical-triage'
+        ? session.triageAnsweredIds.length < totalCount
+          ? session.triageAnsweredIds.length
+          : Math.max(0, totalCount - 1)
+        : Math.min(session.stageCursor ?? 0, Math.max(0, totalCount - 1));
+
+    return {
+      drillQuestions: list,
+      initialIndex,
+      initialMistakeIds: mode === 'critical-triage' ? [...session.triageMistakeIds] : []
+    };
+  });
+
+  const drillQuestions = initialStageState.drillQuestions;
   const total = drillQuestions.length;
 
-  const [currentIndex, setCurrentIndex] = useState<number>(() => {
-    if (mode === 'critical-triage') {
-      const done = session.triageAnsweredIds.length;
-      return done < total ? done : Math.max(0, total - 1);
-    }
-    return Math.min(session.stageCursor ?? 0, Math.max(0, total - 1));
-  });
+  const [currentIndex, setCurrentIndex] = useState<number>(initialStageState.initialIndex);
 
   const [selectedOptionId, setSelectedOptionId] = useState<number | undefined>(undefined);
   const [answeredIds, setAnsweredIds] = useState<string[]>(() =>
     mode === 'critical-triage' ? [...session.triageAnsweredIds] : []
   );
-  const [mistakeIds, setMistakeIds] = useState<string[]>(() => {
-    if (mode === 'critical-triage') return [...session.triageMistakeIds];
-    if (mode === 'critical-repair') return drillQuestions.map(q => q.id);
-    return [];
-  });
+  const [mistakeIds, setMistakeIds] = useState<string[]>(initialStageState.initialMistakeIds);
   const [isTriageFinished, setIsTriageFinished] = useState<boolean>(
     () => mode === 'critical-triage' && total > 0 && session.triageAnsweredIds.length >= total
   );
@@ -139,7 +156,7 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
         setCurrentIndex(nextIdx);
         setSelectedOptionId(undefined);
         scrollToTop('smooth');
-        if (mode !== 'critical-triage') {
+        if (mode !== 'critical-triage' && mode !== 'critical-repair') {
           onPersistSession({ stageCursor: nextIdx });
         }
       } else if (mode === 'critical-triage') {
@@ -177,7 +194,7 @@ export const CramDrillStage: React.FC<CramDrillStageProps> = ({
           nextMistakes = mistakeIds.filter(id => id !== currentQ.id);
           setMistakeIds(nextMistakes);
         }
-        onPersistSession({ criticalRepairRemainingIds: nextMistakes });
+        onPersistSession({ criticalRepairRemainingIds: nextMistakes, stageCursor: 0 });
       } else if (mode === 'final-check') {
         if (!isCorrect) {
           nextMistakes = Array.from(new Set([...mistakeIds, currentQ.id]));

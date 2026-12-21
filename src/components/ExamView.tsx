@@ -9,6 +9,11 @@ import {
   scrollToTop
 } from '../utils/quizUx';
 import {
+  computeRemainingSeconds,
+  createExamTimerController,
+  type ExamTimerController
+} from '../utils/examTimer';
+import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
@@ -56,11 +61,15 @@ export const ExamView: React.FC = () => {
   // Timer logic: Wall-clock calculation không phụ thuộc vào các mutation của selected answers
   const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
     if (!activeSession) return 1200;
-    const elapsed = Math.floor((Date.now() - startedAtMs) / 1000);
-    return Math.max(0, allocatedSec - elapsed);
+    return computeRemainingSeconds(startedAtMs, allocatedSec);
   });
 
-  const hasAutoSubmitted = useRef(false);
+  const submitExamRef = useRef(submitExam);
+  useEffect(() => {
+    submitExamRef.current = submitExam;
+  }, [submitExam]);
+
+  const timerControllerRef = useRef<ExamTimerController | null>(null);
 
   // Trạng thái Tự động chuyển câu (lưu localStorage) - khai báo trước early return theo Rules of Hooks
   const [autoAdvance, setAutoAdvance] = useState<boolean>(() => {
@@ -116,25 +125,35 @@ export const ExamView: React.FC = () => {
   }, [showSheetDrawer, showSubmitModal]);
 
   useEffect(() => {
-    if (!sessionId || isSubmitted) return;
+    setCurrentIndex(0);
+    setShowSubmitModal(false);
+    setShowSheetDrawer(false);
+  }, [sessionId]);
 
-    const updateRemaining = () => {
-      const elapsed = Math.floor((Date.now() - startedAtMs) / 1000);
-      const left = Math.max(0, allocatedSec - elapsed);
-      setRemainingSeconds(left);
-      if (left <= 0) {
-        if (!hasAutoSubmitted.current) {
-          hasAutoSubmitted.current = true;
-          submitExam();
-        }
+  useEffect(() => {
+    if (!sessionId || isSubmitted) {
+      timerControllerRef.current = null;
+      return;
+    }
+
+    const controller = createExamTimerController({
+      sessionId,
+      startedAtMs,
+      allocatedSec,
+      getSubmitExam: () => submitExamRef.current,
+      onTick: setRemainingSeconds
+    });
+
+    timerControllerRef.current = controller;
+    controller.start();
+
+    return () => {
+      controller.stop();
+      if (timerControllerRef.current === controller) {
+        timerControllerRef.current = null;
       }
     };
-
-    updateRemaining();
-    const timer = setInterval(updateRemaining, 1000);
-
-    return () => clearInterval(timer);
-  }, [sessionId, isSubmitted, startedAtMs, allocatedSec, submitExam]);
+  }, [sessionId, isSubmitted, startedAtMs, allocatedSec]);
 
   const currentQ = examQuestions[currentIndex];
 
@@ -601,7 +620,13 @@ export const ExamView: React.FC = () => {
                 type="button"
                 onClick={async () => {
                   setShowSubmitModal(false);
-                  await submitExam();
+                  const controller = timerControllerRef.current;
+                  controller?.setManualSubmitInFlight(true);
+                  try {
+                    await submitExam();
+                  } finally {
+                    controller?.setManualSubmitInFlight(false);
+                  }
                 }}
                 className="min-h-[40px] px-5 py-2.5 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >

@@ -169,7 +169,8 @@ export function evaluateExam(
   }
 
   const score = correctCount;
-  const passed = score >= profile.passingScore && !hasCriticalMistake;
+  const criticalMistakeFails = profile.criticalMistakeFails ?? true;
+  const passed = score >= profile.passingScore && !(criticalMistakeFails && hasCriticalMistake);
 
   const startedTime = new Date(session.startedAt).getTime();
   const completedTime = new Date(completedAtIso).getTime();
@@ -180,7 +181,7 @@ export function evaluateExam(
     durationMinutes: profile.durationMinutes,
     passingScore: profile.passingScore,
     criticalQuestionCount: profile.criticalQuestionCount,
-    criticalMistakeFails: profile.criticalMistakeFails,
+    criticalMistakeFails,
     blueprint: profile.blueprint || []
   };
 
@@ -209,15 +210,132 @@ export function evaluateExam(
   };
 }
 
-export async function saveActiveSession(session: ActiveExamSession): Promise<void> {
-  await db.activeSession.put(session);
+export interface SaveActiveSessionOptions {
+  /**
+   * - `'replace'` (mặc định): bắt đầu phiên mới hoặc cập nhật phiên hiện tại; thay thế mọi phiên cũ hơn trong cùng transaction.
+   *   Nếu DB đã có phiên chưa nộp mới hơn (`startedAt` lớn hơn), coi như stale write và bỏ qua.
+   * - `'update'`: chỉ cập nhật nếu phiên đang lưu trong DB khớp đúng `session.examId` (không hồi sinh phiên đã xóa/nộp hoặc ghi đè phiên mới).
+   */
+  mode?: 'replace' | 'update';
 }
 
+let activeSessionWriteTail: Promise<void> = Promise.resolve();
+
+function enqueueActiveSessionOp<T>(task: () => Promise<T>): Promise<T> {
+  const run = activeSessionWriteTail.then(task, task);
+  activeSessionWriteTail = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+/**
+ * Đợi toàn bộ các thao tác ghi/xóa activeSession đang xếp hàng hoàn tất trước khi submit.
+ */
+export async function flushActiveSessionWrites(): Promise<void> {
+  await activeSessionWriteTail;
+}
+
+function parseSessionTimestampMs(iso: string | undefined): number {
+  if (!iso) return -Infinity;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : -Infinity;
+}
+
+function compareActiveSessionsByRecency(a: ActiveExamSession, b: ActiveExamSession): number {
+  if (a.isSubmitted !== b.isSubmitted) {
+    return a.isSubmitted ? 1 : -1;
+  }
+  const aMs = parseSessionTimestampMs(a.startedAt);
+  const bMs = parseSessionTimestampMs(b.startedAt);
+  if (aMs !== bMs) {
+    return bMs > aMs ? 1 : -1;
+  }
+  return b.examId.localeCompare(a.examId);
+}
+
+/**
+ * Lưu ordinary active exam session nguyên tử trong một Dexie transaction:
+ * - Bảo đảm tối đa 1 phiên ordinary active trong `db.activeSession` (không chạm `db.cramSessions`).
+ * - Thay thế phiên cũ trong cùng transaction để nếu `put()` thất bại sẽ rollback toàn bộ, không làm mất phiên cũ.
+ * - Chặn stale write cũ ghi đè hoặc xóa phiên mới hơn.
+ * - Trả về `true` nếu đã lưu, `false` nếu bị bỏ qua do stale write.
+ */
+export async function saveActiveSession(
+  session: ActiveExamSession,
+  options?: SaveActiveSessionOptions
+): Promise<boolean> {
+  const mode = options?.mode ?? 'replace';
+
+  return await enqueueActiveSessionOp(async () => {
+    return await db.transaction('rw', db.activeSession, async () => {
+      const existing = await db.activeSession.toArray();
+      const sorted = [...existing].sort(compareActiveSessionsByRecency);
+      const current = sorted[0];
+
+      if (mode === 'update') {
+        if (!current || current.examId !== session.examId) {
+          return false;
+        }
+      } else if (current && current.examId !== session.examId && !current.isSubmitted) {
+        const incomingMs = parseSessionTimestampMs(session.startedAt);
+        const currentMs = parseSessionTimestampMs(current.startedAt);
+        if (incomingMs < currentMs) {
+          return false;
+        }
+      }
+
+      const staleIds = existing
+        .map(item => item.examId)
+        .filter(id => id !== session.examId);
+
+      if (staleIds.length > 0) {
+        await db.activeSession.bulkDelete(staleIds);
+      }
+
+      await db.activeSession.put(session);
+      return true;
+    });
+  });
+}
+
+/**
+ * Khôi phục đúng 1 phiên thi đang dở theo thời gian `startedAt` mới nhất (không phụ thuộc thứ tự primary key).
+ * Chính sách legacy recovery: nếu tồn tại nhiều bản ghi cũ hoặc bản ghi đã nộp còn sót trong `db.activeSession`,
+ * chỉ giữ lại phiên chưa nộp mới nhất và dọn các bản ghi thừa trong một transaction nguyên tử.
+ */
 export async function getActiveSession(): Promise<ActiveExamSession | undefined> {
   const sessions = await db.activeSession.toArray();
-  return sessions.length > 0 ? sessions[0] : undefined;
+  if (sessions.length === 0) return undefined;
+
+  const resumable = sessions
+    .filter(s => !s.isSubmitted)
+    .sort(compareActiveSessionsByRecency);
+  const chosen = resumable[0];
+
+  if (sessions.length > 1 || (!chosen && sessions.length > 0)) {
+    await enqueueActiveSessionOp(async () => {
+      await db.transaction('rw', db.activeSession, async () => {
+        const latestRows = await db.activeSession.toArray();
+        const latestChosen = latestRows
+          .filter(s => !s.isSubmitted)
+          .sort(compareActiveSessionsByRecency)[0];
+        const staleIds = latestRows
+          .map(s => s.examId)
+          .filter(id => id !== latestChosen?.examId);
+        if (staleIds.length > 0) {
+          await db.activeSession.bulkDelete(staleIds);
+        }
+      });
+    });
+  }
+
+  return chosen;
 }
 
 export async function clearActiveSession(examId: string): Promise<void> {
-  await db.activeSession.delete(examId);
+  await enqueueActiveSessionOp(async () => {
+    await db.activeSession.delete(examId);
+  });
 }

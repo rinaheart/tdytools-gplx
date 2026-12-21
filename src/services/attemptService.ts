@@ -80,6 +80,45 @@ export async function recordAttempt({
   });
 }
 
+export class ExamSubmitConflictError extends Error {
+  readonly examId: string;
+
+  constructor(examId: string, reason: string) {
+    super(`[IntegrityConflict] Xung đột dữ liệu khi nộp lại đề ${examId}: ${reason}`);
+    this.name = 'ExamSubmitConflictError';
+    this.examId = examId;
+  }
+}
+
+function findExamSubmitConflict(existing: ExamRecord, incoming: ExamRecord): string | null {
+  if (existing.profileId !== incoming.profileId) {
+    return 'profileId không khớp với bản ghi đã lưu';
+  }
+  if (existing.startedAt !== incoming.startedAt) {
+    return 'startedAt không khớp với bản ghi đã lưu';
+  }
+  if (
+    existing.questionIds.length !== incoming.questionIds.length ||
+    existing.questionIds.some((qId, idx) => qId !== incoming.questionIds[idx])
+  ) {
+    return 'danh sách questionIds không khớp với bản ghi đã lưu';
+  }
+
+  const allKeys = new Set([
+    ...Object.keys(existing.answers),
+    ...Object.keys(incoming.answers)
+  ]);
+  for (const qId of allKeys) {
+    const prevSelected = existing.answers[qId]?.selectedOptionId;
+    const nextSelected = incoming.answers[qId]?.selectedOptionId;
+    if (prevSelected !== nextSelected) {
+      return `đáp án câu ${qId} không khớp với bản ghi đã lưu`;
+    }
+  }
+
+  return null;
+}
+
 export interface SubmitExamAtomicallyParams {
   activeSession: ActiveExamSession;
   profile: ExamProfile;
@@ -103,48 +142,65 @@ export async function submitExamAtomically({
   record.mode = mode;
   record.examType = examType;
 
-  await db.transaction('rw', db.examHistory, db.attempts, db.progress, db.activeSession, async () => {
-    await db.examHistory.put(record);
-
-    const answerEntries = Object.entries(record.answers);
-
-    if (answerEntries.length > 0) {
-      const qIds = answerEntries.map(([qId]) => qId);
-      const existingItems = await db.progress.where('questionId').anyOf(qIds).toArray();
-      const existingMap = new Map(existingItems.map(item => [item.questionId, item]));
-
-      const attemptsToInsert: AttemptRecord[] = [];
-      const progressToPut: UserProgressItem[] = [];
-
-      for (const [qId, ans] of answerEntries) {
-        const base = existingMap.get(qId) || createDefaultProgress(qId);
-
-        if (ans.selectedOptionId !== undefined) {
-          attemptsToInsert.push({
-            id: `att_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-            questionId: qId,
-            selectedOptionId: ans.selectedOptionId,
-            isCorrect: ans.isCorrect,
-            mode,
-            sessionId: cramSessionId,
-            examId: record.id,
-            timestamp: completedAt
-          });
-          progressToPut.push(updateProgressOnAnswer(base, ans.isCorrect, completedAt));
-        } else {
-          // Không tạo AttemptRecord giả cho câu bỏ trống; chỉ đánh dấu cần ôn tập trong db.progress
-          progressToPut.push(updateProgressOnUnanswered(base, completedAt));
+  return await db.transaction(
+    'rw',
+    db.examHistory,
+    db.attempts,
+    db.progress,
+    db.activeSession,
+    async () => {
+      const existingRecord = await db.examHistory.get(activeSession.examId);
+      if (existingRecord) {
+        const conflictReason = findExamSubmitConflict(existingRecord, record);
+        if (conflictReason) {
+          throw new ExamSubmitConflictError(activeSession.examId, conflictReason);
         }
+        // Idempotent retry: đảm bảo dọn sạch activeSession nếu còn sót, không lặp lại attempts/progress
+        await db.activeSession.delete(activeSession.examId);
+        return existingRecord;
       }
 
-      if (attemptsToInsert.length > 0) {
-        await db.attempts.bulkAdd(attemptsToInsert);
+      await db.examHistory.put(record);
+
+      const answerEntries = Object.entries(record.answers);
+
+      if (answerEntries.length > 0) {
+        const qIds = answerEntries.map(([qId]) => qId);
+        const existingItems = await db.progress.where('questionId').anyOf(qIds).toArray();
+        const existingMap = new Map(existingItems.map(item => [item.questionId, item]));
+
+        const attemptsToInsert: AttemptRecord[] = [];
+        const progressToPut: UserProgressItem[] = [];
+
+        for (const [qId, ans] of answerEntries) {
+          const base = existingMap.get(qId) || createDefaultProgress(qId);
+
+          if (ans.selectedOptionId !== undefined) {
+            attemptsToInsert.push({
+              id: `att_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+              questionId: qId,
+              selectedOptionId: ans.selectedOptionId,
+              isCorrect: ans.isCorrect,
+              mode,
+              sessionId: cramSessionId,
+              examId: record.id,
+              timestamp: completedAt
+            });
+            progressToPut.push(updateProgressOnAnswer(base, ans.isCorrect, completedAt));
+          } else {
+            // Không tạo AttemptRecord giả cho câu bỏ trống; chỉ đánh dấu cần ôn tập trong db.progress
+            progressToPut.push(updateProgressOnUnanswered(base, completedAt));
+          }
+        }
+
+        if (attemptsToInsert.length > 0) {
+          await db.attempts.bulkAdd(attemptsToInsert);
+        }
+        await db.progress.bulkPut(progressToPut);
       }
-      await db.progress.bulkPut(progressToPut);
+
+      await db.activeSession.delete(activeSession.examId);
+      return record;
     }
-
-    await db.activeSession.delete(activeSession.examId);
-  });
-
-  return record;
+  );
 }

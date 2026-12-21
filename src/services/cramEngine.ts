@@ -11,6 +11,7 @@ import type {
   CramBaseline,
   CramReadinessResult,
   CramReadinessLevel,
+  CramActiveExamDraft,
   ExamAnalysisResult,
   CategoryMistakeSummary
 } from '../types/cram';
@@ -139,6 +140,75 @@ export function resumeCramSession(session: CramSession): CramSession {
     deadlineAt: newDeadlineAt,
     activeCramExam: updatedExam
   };
+}
+
+/**
+ * Tính số giây thi thực tế (đã trừ tổng thời gian tạm dừng) của bài thi thử trong Cram-120.
+ * Khi đang tạm dừng và có `pausedAt`, đồng hồ được đóng băng tại mốc `pausedAt`.
+ */
+export function computeCramExamActiveElapsedSeconds(
+  draft: Pick<CramActiveExamDraft, 'startedAt' | 'totalPausedSeconds' | 'pausedAt'>,
+  isPaused: boolean,
+  nowMs: number = Date.now()
+): number {
+  const startedMs = new Date(draft.startedAt).getTime();
+  if (!Number.isFinite(startedMs) || !Number.isFinite(nowMs)) {
+    return 0;
+  }
+
+  let endRefMs = nowMs;
+  if (isPaused && draft.pausedAt) {
+    const pausedMs = new Date(draft.pausedAt).getTime();
+    if (Number.isFinite(pausedMs)) {
+      endRefMs = pausedMs;
+    }
+  }
+
+  const rawElapsed = Math.floor((endRefMs - startedMs) / 1000);
+  const safePausedSeconds =
+    Number.isFinite(draft.totalPausedSeconds) && draft.totalPausedSeconds > 0
+      ? Math.floor(draft.totalPausedSeconds)
+      : 0;
+
+  return Math.max(0, rawElapsed - safePausedSeconds);
+}
+
+/**
+ * Tính thời gian còn lại (giây) của bài thi thử Cram-120 (mặc định 1200s = 20 phút).
+ */
+export function computeCramExamRemainingSeconds(
+  draft: Pick<CramActiveExamDraft, 'startedAt' | 'totalPausedSeconds' | 'pausedAt'>,
+  isPaused: boolean,
+  allocatedSeconds: number = 1200,
+  nowMs: number = Date.now()
+): number {
+  const safeAllocated =
+    Number.isFinite(allocatedSeconds) && allocatedSeconds > 0 ? Math.floor(allocatedSeconds) : 0;
+  const activeElapsed = computeCramExamActiveElapsedSeconds(draft, isPaused, nowMs);
+  return Math.max(0, safeAllocated - activeElapsed);
+}
+
+/**
+ * Tính thời gian tổng còn lại (giây) của phiên Cram-120, đóng băng chính xác khi đang tạm dừng.
+ */
+export function computeCramSessionRemainingSeconds(
+  session: Pick<CramSession, 'deadlineAt' | 'isPaused' | 'pausedAt'>,
+  nowMs: number = Date.now()
+): number {
+  const deadlineMs = new Date(session.deadlineAt).getTime();
+  if (!Number.isFinite(deadlineMs) || !Number.isFinite(nowMs)) {
+    return 0;
+  }
+
+  let refMs = nowMs;
+  if (session.isPaused && session.pausedAt) {
+    const pausedMs = new Date(session.pausedAt).getTime();
+    if (Number.isFinite(pausedMs)) {
+      refMs = pausedMs;
+    }
+  }
+
+  return Math.max(0, Math.floor((deadlineMs - refMs) / 1000));
 }
 
 export async function saveCramSession(session: CramSession): Promise<void> {
@@ -347,6 +417,61 @@ export function selectWeaknessSprintIds(
   return Array.from(selected);
 }
 
+export interface CriticalRepairInitialState {
+  questions: Question[];
+  remainingIds: string[];
+  initialIndex: number;
+}
+
+/**
+ * Khôi phục danh sách câu điểm liệt còn lại cho stage `critical-repair`.
+ * - Khi phiên đang ở `critical-repair` và `criticalRepairRemainingIds` là mảng hợp lệ:
+ *   lọc các ID hợp lệ thuộc ngân hàng câu điểm liệt (khử trùng lặp, bỏ ID không tồn tại)
+ *   để không reset lại câu đã sửa xong khi reload.
+ * - Khi chưa vào `critical-repair` hoặc dữ liệu legacy thiếu `criticalRepairRemainingIds`:
+ *   fallback về `triageMistakeIds` hoặc các câu điểm liệt đang ở trạng thái `review`.
+ */
+export function resolveCriticalRepairInitialState(
+  session: CramSession,
+  questions: Question[],
+  progressMap: Map<string, UserProgressItem>
+): CriticalRepairInitialState {
+  const questionMap = new Map(questions.map(q => [q.id, q]));
+
+  let sourceIds: string[];
+  if (
+    session.currentStage === 'critical-repair' &&
+    Array.isArray(session.criticalRepairRemainingIds)
+  ) {
+    sourceIds = session.criticalRepairRemainingIds;
+  } else if (Array.isArray(session.triageMistakeIds) && session.triageMistakeIds.length > 0) {
+    sourceIds = session.triageMistakeIds;
+  } else {
+    sourceIds = questions
+      .filter(q => q.isCritical && progressMap.get(q.id)?.status === 'review')
+      .map(q => q.id);
+  }
+
+  const seen = new Set<string>();
+  const resolvedQuestions: Question[] = [];
+  const remainingIds: string[] = [];
+
+  for (const id of sourceIds) {
+    if (typeof id !== 'string' || seen.has(id)) continue;
+    const q = questionMap.get(id);
+    if (!q || !q.isCritical) continue;
+    seen.add(id);
+    resolvedQuestions.push(q);
+    remainingIds.push(q.id);
+  }
+
+  return {
+    questions: resolvedQuestions,
+    remainingIds,
+    initialIndex: 0
+  };
+}
+
 /**
  * Xây dựng danh sách câu hỏi thực thi cho 4 stage luyện tập của Cram 120 (Single Source of Truth).
  */
@@ -362,14 +487,8 @@ export function getCramDrillQuestions(
     case 'critical-triage':
       return questions.filter(q => q.isCritical);
 
-    case 'critical-repair': {
-      const ids = session.triageMistakeIds.length > 0
-        ? session.triageMistakeIds
-        : questions
-            .filter(q => q.isCritical && progressMap.get(q.id)?.status === 'review')
-            .map(q => q.id);
-      return ids.map(id => questionMap.get(id)).filter((q): q is Question => q !== undefined);
-    }
+    case 'critical-repair':
+      return resolveCriticalRepairInitialState(session, questions, progressMap).questions;
 
     case 'weakness-sprint': {
       const ids = session.weakQuestionIds.length > 0

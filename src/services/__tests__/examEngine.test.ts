@@ -627,25 +627,16 @@ describe('evaluateExam()', () => {
     expect(record.profileSnapshot.blueprint).toEqual([]);
   });
 
-  /**
-   * CHARACTERIZATION TEST (chưa thay đổi logic nghiệp vụ):
-   * Tại `src/services/examEngine.ts:172`, công thức hiện tại là:
-   *   const passed = score >= profile.passingScore && !hasCriticalMistake;
-   * Dù `profile.criticalMistakeFails` được lưu trong `profileSnapshot`, logic chấm
-   * hiện luôn đánh trượt khi `hasCriticalMistake === true`.
-   * Cần xác nhận nghiệp vụ cho các profile tương lai (ví dụ khi `criticalMistakeFails: false`)
-   * trước khi quyết định có chỉnh sửa dòng 172 hay không.
-   */
-  it('[characterization] vẫn đánh trượt khi sai câu điểm liệt kể cả khi profile.criticalMistakeFails = false', () => {
+  it('[AUD-07] tôn trọng profile.criticalMistakeFails = false khi đủ điểm nhưng vẫn giữ hasCriticalMistake = true', () => {
     const profileWithFlagFalse = makeMiniProfile({
       criticalMistakeFails: false,
       passingScore: 3
     });
     const miniQuestions = makeMiniQuestions();
     const session: ActiveExamSession = {
-      examId: 'exam-char-flag-false',
+      examId: 'exam-aud07-flag-false-pass',
       profileId: profileWithFlagFalse.id,
-      title: 'Characterization criticalMistakeFails=false',
+      title: 'AUD-07 criticalMistakeFails=false đủ điểm',
       questionBankVersionId: profileWithFlagFalse.questionBankVersionId,
       questionIds: ['f-crit-1', 'f-rule-1', 'f-rule-2', 'f-sign-1'],
       startedAt: '2026-12-20T10:00:00.000Z',
@@ -669,7 +660,84 @@ describe('evaluateExam()', () => {
     expect(record.score).toBe(3);
     expect(record.hasCriticalMistake).toBe(true);
     expect(record.profileSnapshot.criticalMistakeFails).toBe(false);
+    expect(record.passed).toBe(true);
+  });
+
+  it('[AUD-07] vẫn đánh trượt khi profile.criticalMistakeFails = false nhưng điểm < passingScore', () => {
+    const profileWithFlagFalse = makeMiniProfile({
+      criticalMistakeFails: false,
+      passingScore: 3
+    });
+    const session: ActiveExamSession = {
+      examId: 'exam-aud07-flag-false-fail-score',
+      profileId: profileWithFlagFalse.id,
+      title: 'AUD-07 criticalMistakeFails=false thiếu điểm',
+      questionBankVersionId: profileWithFlagFalse.questionBankVersionId,
+      questionIds: ['f-crit-1', 'f-rule-1', 'f-rule-2', 'f-sign-1'],
+      startedAt: '2026-12-20T10:00:00.000Z',
+      allocatedDurationSeconds: 600,
+      answers: {
+        'f-crit-1': 2, // Sai điểm liệt
+        'f-rule-1': 1, // Đúng
+        'f-rule-2': 2, // Đúng
+        'f-sign-1': 1  // Sai => score = 2 < passingScore (3)
+      },
+      isSubmitted: true
+    };
+
+    const record = evaluateExam(
+      session,
+      profileWithFlagFalse,
+      makeMiniQuestions(),
+      '2026-12-20T10:02:00.000Z'
+    );
+
+    expect(record.score).toBe(2);
+    expect(record.hasCriticalMistake).toBe(true);
+    expect(record.profileSnapshot.criticalMistakeFails).toBe(false);
     expect(record.passed).toBe(false);
+  });
+
+  it('[AUD-07] mặc định criticalMistakeFails = true nếu profile legacy thiếu cờ này, và profile B_2025_TRANSITION không đổi', () => {
+    const legacyProfile = makeMiniProfile({
+      passingScore: 3
+    }) as Omit<ExamProfile, 'criticalMistakeFails'> & { criticalMistakeFails?: boolean };
+    delete legacyProfile.criticalMistakeFails;
+
+    const session: ActiveExamSession = {
+      examId: 'exam-aud07-legacy-undefined',
+      profileId: legacyProfile.id,
+      title: 'AUD-07 legacy profile thiếu criticalMistakeFails',
+      questionBankVersionId: legacyProfile.questionBankVersionId,
+      questionIds: ['f-crit-1', 'f-rule-1', 'f-rule-2', 'f-sign-1'],
+      startedAt: '2026-12-20T10:00:00.000Z',
+      allocatedDurationSeconds: 600,
+      answers: {
+        // Bỏ trống câu điểm liệt f-crit-1
+        'f-rule-1': 1,
+        'f-rule-2': 2,
+        'f-sign-1': 2
+      },
+      isSubmitted: true
+    };
+
+    const record = evaluateExam(
+      session,
+      legacyProfile as ExamProfile,
+      makeMiniQuestions(),
+      '2026-12-20T10:02:00.000Z'
+    );
+
+    expect(record.score).toBe(3);
+    expect(record.hasCriticalMistake).toBe(true);
+    expect(record.profileSnapshot.criticalMistakeFails).toBe(true);
+    expect(record.passed).toBe(false);
+
+    // Xác nhận profile chính thức B_2025_TRANSITION không bị thay đổi
+    expect(ACTIVE_PROFILE.id).toBe('B_2025_TRANSITION');
+    expect(ACTIVE_PROFILE.criticalMistakeFails).toBe(true);
+    expect(ACTIVE_PROFILE.passingScore).toBe(27);
+    expect(ACTIVE_PROFILE.questionCount).toBe(30);
   });
 });
 

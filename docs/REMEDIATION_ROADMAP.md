@@ -10,7 +10,7 @@
 | Mức ưu tiên | Mục tiêu trọng tâm | Danh sách Findings |
 |---|---|---|
 | **P0 — Critical** | Ngăn crash trắng trang khi offline, an toàn cập nhật SW giữa bài thi, xử lý sai lệch tuyên bố độ phủ 18 Đề Mẫu | `AUD-01`, `AUD-02`, `AUD-03` *(đã hoàn tất — Phase A)* |
-| **P1 — High** | Sửa lỗi nghiệp vụ & lưu trữ (câu bỏ trống, `activeSession`, Cram resume, `ExamView` timer), siết bảo mật `importBackup`, sửa visual bug & WCAG 2.2 AA, hoàn thiện phần test/CI còn lại, thêm URL Routing | `AUD-04` *(đã hoàn tất — Phase B)*, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08`, `AUD-09`, `AUD-10`, `AUD-11`, `AUD-12`, `AUD-13` *(partially resolved — Batch 1–2B2)* |
+| **P1 — High** | Sửa lỗi nghiệp vụ & lưu trữ (câu bỏ trống, `activeSession`, Cram resume, `ExamView` timer), siết bảo mật `importBackup`, sửa visual bug & WCAG 2.2 AA, hoàn thiện phần test/CI còn lại, thêm URL Routing | `AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08` *(đã hoàn tất — Phase B)*, `AUD-09`, `AUD-10`, `AUD-11`, `AUD-12`, `AUD-13` *(partially resolved — Batch 1–2B2 & Phase B backup tests)* |
 | **P2 — Medium** | Tái cấu trúc chia tách `AppContext` & gỡ trùng lặp `ExamView`/`CramExamStage`, nâng cấp CSP & Vercel headers, chuẩn hóa Design System & UI copy | `AUD-14`, `AUD-15`, `AUD-16` |
 | **P3 — Low** | Bổ sung SEO (OG/Twitter/robots/sitemap), tách icon maskable trong manifest, đồng bộ `package.json` version & tài liệu `SPEC.md` | `AUD-17` |
 
@@ -66,19 +66,20 @@
 
 ### Phase B — Tính toàn vẹn Dữ liệu, Logic Nghiệp vụ & Bảo mật Backup (P1)
 
-> **Trạng thái Phase B**: **In Progress (2026-12-21).** `AUD-04` đã **Completed (PASS)**.
+> **Trạng thái Phase B**: **Completed (PASS — mã nguồn, kiểm thử & Browser QA cục bộ — 2026-12-21).** Toàn bộ 5 hạng mục **P1 (`AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08`)** và Phase 5 Integration / Browser QA đều đã đạt **PASS**. Báo cáo tổng kết: **`docs/PHASE_B_FINAL_REPORT.md`**.
 
 #### Tiến độ trong Phase B
 
 | Finding | Nội dung | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | **AUD-04 (P1)** | Đưa câu hỏi bỏ trống (thường & điểm liệt) vào Review Queue mà không tạo `AttemptRecord` giả, bảo toàn Dexie schema v3 & semantics chấm thi | **Completed (PASS)** | `docs/PHASE_B_AUD_04_REPORT.md` |
-| **AUD-05 (P1)** | `saveActiveSession` nguyên tử, xử lý `QuotaExceededError`/lỗi `initDb()`, submit idempotency | Pending | — |
-| **AUD-06 (P1)** | Sửa timer `ExamView` tránh reset `setInterval` | Pending | — |
-| **AUD-07 (P1)** | Sửa `CramDrillStage` resume `critical-repair`, sync `isPaused` ref ở `CramExamStage`, tôn trọng `profile.criticalMistakeFails` | Pending | — |
-| **AUD-08 (P1)** | Tách `backupService.ts` strict validator + kiểm tra `file.size <= 5 MB` trước khi đọc | Pending | — |
+| **AUD-05 (P1)** | `saveActiveSession` nguyên tử & tuần tự hóa, khôi phục đa bản ghi legacy, xử lý `QuotaExceededError`/lỗi `initDb()`, submit idempotency & conflict detection | **Completed (PASS)** | `docs/PHASE_B_AUD_05_REPORT.md` |
+| **AUD-06 (P1)** | Sửa timer `ExamView` tách `submitExam` qua ref & `examTimer` controller để không reset `setInterval` | **Completed (PASS)** | `docs/PHASE_B_AUD_06_REPORT.md` |
+| **AUD-07 (P1)** | Sửa `CramDrillStage` resume `critical-repair`, sync `isPaused`/timing ref ở `CramExamStage` & `Cram120Container`, tôn trọng `profile.criticalMistakeFails` | **Completed (PASS)** | `docs/PHASE_B_AUD_07_REPORT.md` |
+| **AUD-08 (P1)** | Tách `backupService.ts` strict validator + chặn prototype pollution + atomic import/export + guard `file.size <= 5 MiB` trước khi đọc tại `SettingsView.tsx` | **Completed (PASS)** | `docs/PHASE_B_AUD_08_REPORT.md` |
+| **Phase 5 & Final** | Integration test toàn Phase B, Browser QA (1440×900, 390×844, 360×800), Quality Gates tổng hợp | **Completed (PASS)** | `docs/PHASE_B_FINAL_REPORT.md` |
 
-- **Kết quả xác minh mới nhất (sau `AUD-04`)**: Vitest **12/12 files, 134/134 tests PASS**; `src/services/`: **100% Stmts/Funcs/Lines (`891/891`, `35/35`), 97.17% Branches (`310/319`)** (`attemptService.ts` & `learningEngine.ts`: **100%** cả 4 chỉ số); ESLint **0 errors, 8 warnings**; Build **PASS (`5.38s`)**; Python invariants **10/10**; Golden fixtures **6/6**.
+- **Kết quả xác minh cuối Phase B**: Vitest **15/15 files, 168/168 tests PASS**; `src/services/`: **99.63% Stmts/Lines (`2171/2179`), 98.06% Branches (`810/826`), 100% Funcs (`69/69`)** (`backupService.ts`: **99.25% Stmts/Lines, 99.03% Branches, 100% Funcs**); ESLint **0 errors, 2 warnings** *(giảm từ 8 xuống 2, đã xử lý sạch 6/6 warnings của Cram trong `AUD-07`)*; Build **PASS (`5.61s`)**; Python invariants **10/10**; Golden fixtures **6/6**; Browser QA (`1440×900`, `390×844`, `360×800`): **PASS, 0 console errors, 0 horizontal overflow**.
 - **Scope**: Sửa triệt để `AUD-04`, `AUD-05`, `AUD-06` (timer fix nhanh), `AUD-07`, `AUD-08`.
 - **Files / Modules affected**:
   - `src/services/attemptService.ts`, `src/services/examEngine.ts`, `src/services/backupService.ts` (mới)
@@ -196,10 +197,10 @@
 
 ## 4. Next IDE Task Đề xuất Thực hiện Ngay
 
-Phase A (`Batch 1 → 2B3` + P0 `AUD-01`, `AUD-02`, `AUD-03`) và `Phase B / AUD-04` đã hoàn tất ở phạm vi mã nguồn và kiểm thử cục bộ. Bước tiếp theo tiếp tục **Phase B — Tính toàn vẹn Dữ liệu, Logic Nghiệp vụ & Bảo mật Backup (P1)**:
+Phase A (`Batch 1 → 2B3` + P0 `AUD-01`, `AUD-02`, `AUD-03`) và **Phase B (`AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08` + Phase 5 Integration/Browser QA)** đều đã **Completed (PASS)** ở phạm vi mã nguồn, kiểm thử và Browser QA cục bộ. Bước tiếp theo chuyển sang **Phase C — Accessibility (WCAG 2.2 AA), Mobile UX & Sửa lỗi Hiển thị (P1)**:
 
-1. **`AUD-05`**: Đảm bảo `saveActiveSession` nguyên tử (xóa session cũ), bắt lỗi `QuotaExceededError` / lỗi `initDb()` và xử lý submit idempotency.
-2. **`AUD-06` & `AUD-07`**: Sửa timer `ExamView` tránh reset `setInterval`, sửa `CramDrillStage` resume `critical-repair`, sync `isPaused` ref ở `CramExamStage`, và tôn trọng `profile.criticalMistakeFails`.
-3. **`AUD-08`**: Tách `src/services/backupService.ts` với strict schema validator + giới hạn `file.size <= 5 MB` trước khi đọc file tại `SettingsView.tsx`.
+1. **`AUD-10` (WCAG 2.2 AA)**: Tạo primitive `<AccessibleDialog>` (focus trap, return focus, Esc close, body scroll lock) thay thế toàn bộ 6 modal hiện có; hợp nhất 1 thẻ `<h1>` duy nhất tại `ExamRoomView.tsx`; bổ sung `aria-live` cho phản hồi đáp án và mốc cảnh báo giờ thi.
+2. **`AUD-11` (UI/UX & Mobile)**: Khắc phục tràn tab phiếu câu hỏi trên Desktop (`ExamView`, `CramExamStage`) + Focus Mode thu gọn Sidebar khi thi; chuẩn hóa touch target `≥ 44×44px` trên mobile; hiển thị `%` chương trên mobile Dashboard; lưu `currentIndex` ôn tập theo bộ lọc.
+3. **`AUD-16` (phần copy rõ ràng)**: Việt hóa toàn bộ jargon kỹ thuật (`Blueprint`, `seeded RNG`, `Spaced Learning`, `B_2025_TRANSITION`) và đồng bộ nhãn điều khiển trên toàn ứng dụng.
 
-*Ghi chú: Đợt nâng cấp dependency hiện hữu (`vite`, `react`, `typescript`, `vitest`, `dexie`, `tailwindcss`, `fake-indexeddb`) nếu thực hiện cần tách thành task/PR riêng sau các bản sửa P0.*
+*Ghi chú: Đợt nâng cấp dependency hiện hữu (`vite`, `react`, `typescript`, `vitest`, `dexie`, `tailwindcss`, `fake-indexeddb`) nếu thực hiện cần tách thành task/PR riêng sau các bản sửa ưu tiên P1.*

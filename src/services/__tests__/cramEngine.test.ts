@@ -12,6 +12,10 @@ import {
   analyzeExamRecord,
   selectWeaknessSprintIds,
   getCramDrillQuestions,
+  resolveCriticalRepairInitialState,
+  computeCramExamActiveElapsedSeconds,
+  computeCramExamRemainingSeconds,
+  computeCramSessionRemainingSeconds,
   calculateCramReadiness
 } from '../cramEngine';
 
@@ -519,5 +523,182 @@ describe('calculateCramReadiness()', () => {
     ).toBe('not-ready');
 
     expect(calculateCramReadiness(cleanSession).level).toBe('not-ready');
+  });
+});
+
+describe('AUD-07: critical-repair resume & Cram pause/resume timer calculations', () => {
+  it('resolveCriticalRepairInitialState() khôi phục đúng danh sách criticalRepairRemainingIds, không thêm lại câu đã sửa', () => {
+    const questions = makeQuestionBank();
+    const progressMap = new Map<string, UserProgressItem>();
+    const base = startCramSession(makeProfile(), questions, progressMap, [], 701);
+
+    // Triage sai 3 câu, nhưng người dùng đã sửa đúng crit-1 trước khi reload
+    const midRepairSession: CramSession = {
+      ...base,
+      currentStage: 'critical-repair',
+      stageCursor: 1,
+      triageMistakeIds: ['crit-1', 'crit-2', 'crit-3'],
+      criticalRepairRemainingIds: ['crit-2', 'crit-3']
+    };
+
+    const resolved = resolveCriticalRepairInitialState(midRepairSession, questions, progressMap);
+    expect(resolved.remainingIds).toEqual(['crit-2', 'crit-3']);
+    expect(resolved.questions.map(q => q.id)).toEqual(['crit-2', 'crit-3']);
+    expect(resolved.initialIndex).toBe(0);
+    expect(
+      getCramDrillQuestions('critical-repair', midRepairSession, questions, progressMap).map(
+        q => q.id
+      )
+    ).toEqual(['crit-2', 'crit-3']);
+  });
+
+  it('resolveCriticalRepairInitialState() trả về rỗng khi đã sửa xong toàn bộ và lọc an toàn ID lỗi/trùng lặp/không phải điểm liệt', () => {
+    const questions = makeQuestionBank();
+    const progressMap = new Map<string, UserProgressItem>();
+    const base = startCramSession(makeProfile(), questions, progressMap, [], 702);
+
+    // Đã sửa xong toàn bộ trước khi reload
+    const allRepaired: CramSession = {
+      ...base,
+      currentStage: 'critical-repair',
+      triageMistakeIds: ['crit-1', 'crit-2'],
+      criticalRepairRemainingIds: []
+    };
+    const emptyResolved = resolveCriticalRepairInitialState(allRepaired, questions, progressMap);
+    expect(emptyResolved.remainingIds).toEqual([]);
+    expect(emptyResolved.questions).toEqual([]);
+
+    // Chứa ID không tồn tại, ID không phải điểm liệt, trùng lặp và kiểu dữ liệu bẩn
+    const dirtyRepair: CramSession = {
+      ...base,
+      currentStage: 'critical-repair',
+      triageMistakeIds: ['crit-1', 'crit-2'],
+      criticalRepairRemainingIds: [
+        'crit-2',
+        'non-existent-id',
+        'rule-1',
+        'crit-2',
+        'crit-4',
+        123 as unknown as string
+      ]
+    };
+    const cleaned = resolveCriticalRepairInitialState(dirtyRepair, questions, progressMap);
+    expect(cleaned.remainingIds).toEqual(['crit-2', 'crit-4']);
+    expect(cleaned.questions.map(q => q.id)).toEqual(['crit-2', 'crit-4']);
+
+    // Dữ liệu legacy trong critical-repair thiếu mảng criticalRepairRemainingIds -> fallback an toàn
+    const legacyRepair = {
+      ...base,
+      currentStage: 'critical-repair',
+      triageMistakeIds: ['crit-3', 'non-existent'],
+      criticalRepairRemainingIds: undefined
+    } as unknown as CramSession;
+    const legacyResolved = resolveCriticalRepairInitialState(legacyRepair, questions, progressMap);
+    expect(legacyResolved.remainingIds).toEqual(['crit-3']);
+  });
+
+  it('computeCramExamRemainingSeconds() & computeCramSessionRemainingSeconds() đóng băng chính xác khi pause và chỉ cộng 1 lần thời gian pause khi resume', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-21T08:00:00.000Z'));
+      const questions = makeQuestionBank();
+      const base = startCramSession(makeProfile(), questions, new Map(), [], 703);
+
+      // Bắt đầu exam-1 tại 08:00:00
+      const examSession: CramSession = {
+        ...advanceCramStage(base, 'exam-1'),
+        activeCramExam: {
+          examNumber: 1,
+          startedAt: '2026-12-21T08:00:00.000Z',
+          totalPausedSeconds: 0,
+          answers: { 'rule-1': 1 },
+          flaggedQuestionIds: ['rule-1'],
+          currentIndex: 3
+        }
+      };
+
+      // Làm bài 2 phút (120s) -> còn 1080s bài thi và 7080s tổng
+      vi.advanceTimersByTime(120_000);
+      expect(
+        computeCramExamRemainingSeconds(examSession.activeCramExam!, false, 1200)
+      ).toBe(1080);
+      expect(computeCramSessionRemainingSeconds(examSession)).toBe(7080);
+
+      // Pause tại 08:02:00
+      const paused = pauseCramSession(examSession);
+      expect(paused.isPaused).toBe(true);
+      expect(paused.activeCramExam?.pausedAt).toBe('2026-12-21T08:02:00.000Z');
+
+      // Trôi qua 10 phút trong trạng thái pause (giả lập reload khi đang pause)
+      vi.advanceTimersByTime(600_000);
+      expect(
+        computeCramExamRemainingSeconds(paused.activeCramExam!, true, 1200)
+      ).toBe(1080);
+      expect(computeCramSessionRemainingSeconds(paused)).toBe(7080);
+
+      // Resume tại 08:12:00 -> chỉ cộng 600s đúng 1 lần
+      const resumed = resumeCramSession(paused);
+      expect(resumed.isPaused).toBe(false);
+      expect(resumed.totalPausedSeconds).toBe(600);
+      expect(resumed.activeCramExam?.totalPausedSeconds).toBe(600);
+      expect(resumed.activeCramExam?.pausedAt).toBeUndefined();
+      expect(resumed.activeCramExam?.answers).toEqual({ 'rule-1': 1 });
+      expect(resumed.activeCramExam?.flaggedQuestionIds).toEqual(['rule-1']);
+      expect(resumed.activeCramExam?.currentIndex).toBe(3);
+
+      // Ngay lúc resume vẫn đúng 1080s bài thi và 7080s tổng
+      expect(
+        computeCramExamRemainingSeconds(resumed.activeCramExam!, false, 1200)
+      ).toBe(1080);
+      expect(computeCramSessionRemainingSeconds(resumed)).toBe(7080);
+
+      // Làm tiếp 30s -> còn 1050s bài thi và 7050s tổng
+      vi.advanceTimersByTime(30_000);
+      expect(
+        computeCramExamRemainingSeconds(resumed.activeCramExam!, false, 1200)
+      ).toBe(1050);
+      expect(computeCramSessionRemainingSeconds(resumed)).toBe(7050);
+
+      // Bảo toàn budget invariants
+      expect(resumed.budget.total).toBe(7200);
+      expect(resumed.budget.exam1).toBe(1200);
+      expect(resumed.budget.exam2).toBe(1200);
+
+      // Edge cases: timestamp không hợp lệ / totalPausedSeconds âm / allocatedSeconds <= 0
+      expect(
+        computeCramExamActiveElapsedSeconds(
+          { startedAt: 'invalid-date', totalPausedSeconds: -5 },
+          false
+        )
+      ).toBe(0);
+      expect(
+        computeCramExamActiveElapsedSeconds(
+          { startedAt: '2026-12-21T08:00:00.000Z', totalPausedSeconds: -5, pausedAt: 'invalid' },
+          true
+        )
+      ).toBeGreaterThanOrEqual(0);
+      expect(
+        computeCramExamRemainingSeconds(
+          { startedAt: '2026-12-21T08:00:00.000Z', totalPausedSeconds: 0 },
+          false,
+          0
+        )
+      ).toBe(0);
+      expect(
+        computeCramSessionRemainingSeconds({
+          deadlineAt: 'invalid',
+          isPaused: false
+        })
+      ).toBe(0);
+      expect(
+        computeCramSessionRemainingSeconds({
+          deadlineAt: resumed.deadlineAt,
+          isPaused: true,
+          pausedAt: 'invalid'
+        })
+      ).toBe(7050);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

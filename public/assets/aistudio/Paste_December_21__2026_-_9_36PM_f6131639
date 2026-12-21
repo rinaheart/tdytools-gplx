@@ -1,0 +1,785 @@
+MEGA TASK — TdyTools GPLX
+
+HOÀN TẤT PHASE B: DATA INTEGRITY, BUSINESS LOGIC & BACKUP SECURITY
+
+Repository: "rinaheart/tdytools-gplx"
+Branch: "main"
+Phạm vi: AUD-05 → AUD-08 + Integration & Final Acceptance.
+
+---
+
+1. MỤC TIÊU TỔNG THỂ
+
+Tiếp tục phát triển từ trạng thái hiện tại sau khi AUD-04 đã PASS.
+
+Tự triển khai tuần tự bốn hạng mục còn lại:
+
+Thứ tự| AUD| Nội dung
+1| AUD-05| Active Session Integrity, Storage Error Handling, Submit Idempotency
+2| AUD-06| Exam Timer Lifecycle Stability
+3| AUD-07| Cram-120 Resume, Pause/Resume Timer, Critical Rule
+4| AUD-08| Strict Backup Validation, Atomic Import/Export, File Size Guard
+5| Integration| Regression toàn Phase B và nghiệm thu
+
+Mục tiêu cuối cùng là đưa Phase B từ "In Progress" lên "Completed (PASS)" nếu và chỉ nếu tất cả điều kiện nghiệm thu thực sự đạt.
+
+Đây là một tiến trình tự động nhiều giai đoạn. Không yêu cầu tôi xác nhận sau từng AUD. Tự đọc mã nguồn, lập kế hoạch triển khai, thực hiện, kiểm thử, sửa lỗi và cập nhật tài liệu.
+
+Không triển khai Phase C, D, E hoặc F trong task này.
+
+---
+
+2. CONTEXT VÀ BASELINE
+
+2.1. AUD-04 đã hoàn tất
+
+Đọc trước:
+
+- "docs/PHASE_B_AUD_04_REPORT.md"
+- "docs/REMEDIATION_ROADMAP.md"
+
+AUD-04 đã PASS và phải được bảo toàn.
+
+Các thay đổi đã nghiệm thu:
+
+- "UserProgressItem" có "unansweredCount?" và "lastUnansweredAt?".
+- "updateProgressOnUnanswered()" cập nhật câu bỏ trống mà không tạo "AttemptRecord" giả.
+- "getQuestionsNeedingReview()" nhận diện câu bỏ trống.
+- "calculateReviewPriorityScore()" không phạt sai accuracy của câu chưa từng được trả lời.
+- "submitExamAtomically()" xử lý cả câu có đáp án và câu bỏ trống trong cùng transaction.
+- "ReviewQueueView" hiển thị nhãn "Bỏ trống" cho trường hợp phù hợp.
+- "attempts", "incorrectCount", "examHistory" và semantics chấm điểm vẫn được bảo toàn.
+
+Không được vô tình loại bỏ hoặc làm sai hai metadata mới trong quá trình tái cấu trúc AUD-05 hoặc AUD-08.
+
+2.2. Baseline gần nhất sau AUD-04
+
+Quality Gate| Baseline
+Vitest| 12 files, 134/134 tests PASS
+Service statements| 100%
+Service functions| 100%
+Service lines| 100%
+Service branches| 97.17%
+ESLint| 0 errors, 8 warnings
+TypeScript| 0 errors
+Build| PASS
+Python invariants| 10/10
+Golden fixtures| 6/6
+Dexie| "GplxDatabase_v1", schema v3
+
+Các số liệu này là baseline tham chiếu. Phải chạy lại tại Phase 0 và sử dụng kết quả thực tế nếu repo đã thay đổi.
+
+2.3. Những lỗi đã phát hiện trên main
+
+Đọc lại source trước khi triển khai; không coi mô tả dưới đây là thay thế cho việc kiểm tra code.
+
+- "src/services/examEngine.ts": "saveActiveSession()" mới chỉ gọi "put()"; "getActiveSession()" lấy phần tử đầu của "toArray()", phụ thuộc thứ tự primary key.
+- "src/context/AppContext.tsx": một số thao tác save active session chưa await/catch; "initDb()" không có error handling đầy đủ.
+- "src/services/attemptService.ts": "submitExamAtomically()" chưa bảo đảm idempotency khi cùng "examId" được submit nhiều lần.
+- "src/components/ExamView.tsx": timer effect phụ thuộc "submitExam", callback có thể thay đổi identity qua các lần render.
+- "src/features/cram/stages/CramDrillStage.tsx": "critical-repair" đang khởi tạo danh sách lỗi từ toàn bộ "drillQuestions", thay vì khôi phục đúng danh sách còn tồn đọng.
+- "src/features/cram/stages/CramExamStage.tsx": timer có nguy cơ đọc trạng thái pause từ closure cũ.
+- "src/services/examEngine.ts": "evaluateExam()" chưa tôn trọng "profile.criticalMistakeFails".
+- "src/context/AppContext.tsx": backup import còn kiểm tra nông, có thể bỏ qua record lỗi rồi vẫn xóa dữ liệu cũ và import một phần.
+- "src/components/SettingsView.tsx": chưa kiểm tra "file.size" trước "FileReader.readAsText()", thiếu xử lý lỗi đọc file đầy đủ.
+- "src/services/backupService.ts" chưa tồn tại.
+
+Nếu mã nguồn đã thay đổi, ưu tiên trạng thái thực tế của "main".
+
+---
+
+3. QUY TẮC TRIỂN KHAI
+
+3.1. Repository và workspace
+
+- Chỉ làm việc trên "main".
+- Không tạo branch, không đổi branch.
+- Không commit, không push.
+- Không xóa hoặc ghi đè các thay đổi chưa commit của người dùng.
+- Kiểm tra "git status" trước khi sửa. Nếu workspace không có Git metadata, ghi nhận giới hạn và tiếp tục trong phạm vi an toàn.
+- Không dùng "git reset --hard", "git clean", hoặc các lệnh phá hủy dữ liệu/workspace.
+
+3.2. Những thứ bất biến
+
+Tuyệt đối không tự ý thay đổi:
+
+- 600 câu hỏi trong "data/*".
+- Nội dung, đáp án, hình ảnh và metadata câu điểm liệt.
+- 60 câu điểm liệt.
+- Ma trận thi, seed 18 đề cố định và thuật toán scoring.
+- Điều kiện đạt/trượt hiện tại của profile đang hoạt động.
+- Golden fixtures.
+- Dexie database name, schema v3, indexes và migrations.
+- Framework, runtime và kiến trúc tổng thể.
+- "package.json", "bun.lock" và dependencies ngoài phạm vi cho phép.
+- CI workflow hiện tại.
+
+Không tự thêm Zod, React Testing Library, Playwright hoặc thư viện notification nếu chưa có sẵn.
+
+Nếu cần notification UI, ưu tiên cơ chế hiện có. Nếu không có, tạo component/state thông báo tối giản, accessible, không thêm dependency.
+
+3.3. Quy tắc thực thi dài
+
+Mỗi AUD là một checkpoint độc lập:
+
+1. Đọc source và tests.
+2. Xác định root cause.
+3. Triển khai thay đổi tối thiểu.
+4. Viết regression tests.
+5. Chạy toàn bộ Quality Gates.
+6. Tạo report cho AUD.
+7. Cập nhật roadmap.
+8. Chỉ chuyển sang AUD tiếp theo khi checkpoint PASS.
+
+Nếu test hoặc gate thất bại do thay đổi mới, được phép tối đa 2 vòng sửa có mục tiêu.
+
+Nếu vẫn không đạt:
+
+- Dừng tiến trình tại AUD đó.
+- Giữ mã nguồn ở trạng thái nhất quán, không che giấu lỗi.
+- Ghi trạng thái "PARTIAL" hoặc "FAIL".
+- Báo cáo checkpoint cuối cùng đã PASS và nguyên nhân chưa hoàn thành.
+- Không triển khai AUD tiếp theo trên nền đang lỗi.
+
+Không dừng chỉ vì warning baseline đã biết và không tăng.
+
+---
+
+4. PHASE 0 — PREFLIGHT & BASELINE
+
+Đọc:
+
+- "docs/REMEDIATION_ROADMAP.md"
+- "docs/PHASE_B_AUD_04_REPORT.md"
+- "docs/FULL_CODEBASE_AUDIT.md"
+- "src/types/quiz.ts"
+- "src/types/cram.ts"
+- "src/db/dexie.ts"
+
+Đọc đầy đủ các module và test liên quan đến bốn AUD.
+
+Chạy baseline:
+
+bun install --frozen-lockfile
+bunx tsc -b
+bun run lint
+bun run test:coverage
+bun run build
+python3 scripts/validate_dataset.py
+python3 tests/test_golden_fixtures.py
+
+Ghi lại số liệu thực tế.
+
+Kiểm tra AUD-04 không bị regression:
+
+- Câu bỏ trống không sinh "AttemptRecord" giả.
+- "unansweredCount" và "lastUnansweredAt" được lưu đúng.
+- Câu bỏ trống xuất hiện trong Review Queue.
+- "examHistory", scoring và critical rules không thay đổi.
+- Không có lỗi tương thích dữ liệu cũ.
+
+---
+
+5. AUD-05 — ACTIVE SESSION, STORAGE ERROR & SUBMIT IDEMPOTENCY
+
+5.1. Active session integrity
+
+Rà soát:
+
+- "src/services/examEngine.ts"
+- "src/context/AppContext.tsx"
+- "src/db/dexie.ts"
+- "src/services/__tests__/examEngine.idb.test.ts"
+- Các tests liên quan.
+
+Yêu cầu:
+
+1. Chỉ có tối đa một ordinary active exam session có thể resume trong "db.activeSession".
+2. Khi bắt đầu đề mới, session cũ phải được thay thế bằng session mới trong cùng một transaction.
+3. Không được có trạng thái clear DB thành công nhưng put session mới thất bại khiến người dùng mất session cũ.
+4. Cập nhật cùng "examId" phải bảo toàn answers và flagged IDs.
+5. "getActiveSession()" phải chọn đúng session theo thời gian thực tế, không dựa trên thứ tự primary key.
+6. Xử lý nhiều active session legacy được tạo từ phiên bản cũ theo chính sách recovery xác định và có test.
+7. Một thao tác save cũ đến trễ không được ghi đè hoặc xóa session mới.
+8. "clearActiveSession(examId)" chỉ xóa đúng session được yêu cầu.
+9. Không thay đổi Dexie schema v3.
+
+Thiết kế cơ chế serialization hoặc session identity guard nếu cần. Không chỉ sửa thành "clear()" rồi "put()" mà bỏ qua race condition.
+
+Đảm bảo "Cram-120" sử dụng "cramSessions" độc lập và không bị xóa nhầm khi thay ordinary active session.
+
+5.2. Đồng bộ call sites trong AppContext
+
+Rà soát các hàm:
+
+- "startRandomExam"
+- "startFixedExam"
+- "recordExamAnswer"
+- "toggleExamFlag"
+- "submitExam"
+- "cancelActiveSession"
+- "resumeExamSession"
+
+Yêu cầu:
+
+- Bắt đầu đề phải xác nhận persistence thành công trước khi chuyển người dùng vào phòng thi.
+- Không fire-and-forget Promise mà không có error handler.
+- Các lần ghi answer/flag phải nhất quán về thứ tự; không để snapshot cũ ghi đè dữ liệu mới.
+- Khi submit, bảo đảm các thay đổi câu trả lời mới nhất đã được xử lý.
+- Nếu save thất bại, không hiển thị trạng thái như thể dữ liệu đã lưu thành công.
+- Nếu giữ optimistic UI, phải có thông báo rõ ràng khi persistence thất bại.
+- Không làm crash toàn ứng dụng do lỗi IndexedDB.
+
+5.3. IndexedDB initialization và storage errors
+
+Rà soát "initDb()" trong "AppContext".
+
+Bắt buộc:
+
+- Bắt lỗi mở/đọc IndexedDB và lỗi khôi phục state.
+- Không để Promise rejection bị bỏ mặc.
+- Có trạng thái loading/ready/error rõ ràng nếu cần.
+- Không cho người dùng thao tác như thể database đã sẵn sàng khi initialization thất bại.
+- Có cơ chế retry an toàn nếu phù hợp.
+- Không tự động reset DB, xóa dữ liệu hoặc khởi tạo database mới để che lỗi.
+- Nhận diện "QuotaExceededError" và các storage errors tương đương.
+- Hiển thị thông báo phù hợp bằng "role="alert"" hoặc "aria-live".
+- Không hiển thị stack trace hoặc thông tin lỗi nội bộ cho người dùng.
+- Không chỉ log "console.error" rồi bỏ mặc người dùng.
+
+Chú ý React StrictMode có thể gọi effect nhiều lần trong môi trường development. Initialization và retry phải tránh tạo race condition hoặc cập nhật state sau khi component unmount.
+
+5.4. Submit idempotency
+
+Rà soát "src/services/attemptService.ts".
+
+Trong "submitExamAtomically()":
+
+1. Kiểm tra "examHistory" theo "activeSession.examId" bên trong cùng read-write transaction.
+2. Nếu cùng một session đã được submit thành công, trả về record đã tồn tại.
+3. Không thêm "AttemptRecord" lần nữa.
+4. Không cập nhật "progress" lần nữa.
+5. Không tăng counter hoặc lặp lại side effects.
+6. Không overwrite kết quả cũ khi cùng "examId" nhưng payload có dấu hiệu xung đột.
+7. Hai lệnh submit đồng thời phải được bảo vệ bằng transaction và không tạo double submit.
+8. Nếu cùng ID nhưng question IDs/profile/start time/answers khác, xử lý như integrity conflict.
+9. Không dùng "completedAt" mới được tạo ở mỗi lần retry làm identity key duy nhất.
+10. Không làm thay đổi semantics AUD-04.
+
+Giữ nguyên transaction boundary giữa "examHistory", "attempts", "progress", "activeSession".
+
+5.5. Regression tests
+
+Bắt buộc kiểm tra:
+
+- Tạo đề mới thay session cũ, DB còn đúng một session.
+- Reload khôi phục session mới nhất.
+- Save cùng "examId" không làm mất answers/flags.
+- Stale write không xóa session mới.
+- Quota error được propagate và hiển thị.
+- Init DB error được xử lý, không unhandled rejection.
+- Cancel xóa đúng session.
+- Submit cùng ID hai lần tuần tự không nhân đôi attempts/progress.
+- Submit cùng ID đồng thời không nhân đôi side effects.
+- Payload xung đột cùng "examId" không overwrite dữ liệu đã lưu.
+- Transaction rollback nếu một write thất bại.
+- AUD-04 tests vẫn PASS.
+
+5.6. Checkpoint
+
+Tạo:
+
+"docs/PHASE_B_AUD_05_REPORT.md"
+
+Báo cáo root cause, thiết kế, transaction, race protection, idempotency, storage errors, tests và quality gates.
+
+Chỉ chuyển AUD-06 khi AUD-05 PASS.
+
+---
+
+6. AUD-06 — EXAM TIMER LIFECYCLE STABILITY
+
+Rà soát:
+
+- "src/components/ExamView.tsx"
+- "src/context/AppContext.tsx"
+- Các tests timer/session.
+
+Root cause cần xử lý: timer effect đang phụ thuộc "submitExam", trong khi callback này có thể thay đổi identity sau các lần AppContext render.
+
+Yêu cầu:
+
+1. Interval chỉ khởi tạo một lần cho mỗi exam session identity.
+2. Thay đổi answers, flags, currentIndex hoặc re-render không làm interval reset.
+3. Timer luôn gọi callback submit mới nhất, không dùng stale closure.
+4. Auto-submit khi hết giờ chỉ xảy ra một lần.
+5. Submit thủ công không gây auto-submit thêm lần nữa.
+6. Đổi session phải sử dụng đúng "startedAt" và "allocatedDurationSeconds" mới.
+7. Unmount/đổi session phải clear interval chính xác.
+8. Không thay đổi scoring hoặc dữ liệu session.
+
+Ưu tiên sử dụng ref cho callback submit hoặc kiến trúc lifecycle ổn định tương đương. Không refactor toàn bộ AppContext chỉ để sửa lỗi này.
+
+Tests
+
+- Chọn đáp án liên tiếp không khởi tạo lại timer.
+- Toggle flags không reset timer.
+- Provider re-render không reset timer.
+- Auto-submit đúng một lần.
+- Submit thủ công đúng một lần.
+- Đổi session dùng đúng timer của session mới.
+- Unmount cleanup không để interval chạy nền.
+
+Sử dụng tooling hiện có. Không thêm dependency chỉ để có môi trường DOM test. Nếu không có khả năng kiểm chứng component lifecycle bằng unit test, dùng browser QA sẵn có và ghi rõ giới hạn.
+
+Tạo:
+
+"docs/PHASE_B_AUD_06_REPORT.md"
+
+Chỉ chuyển AUD-07 khi PASS.
+
+---
+
+7. AUD-07 — CRAM-120 RESUME, PAUSE TIMER & PROFILE RULES
+
+7.1. Critical Repair resume
+
+Rà soát:
+
+- "src/features/cram/stages/CramDrillStage.tsx"
+- "src/services/cramEngine.ts"
+- "src/types/cram.ts"
+- Các tests Cram hiện có.
+
+Khi "mode === 'critical-repair'":
+
+- Khởi tạo danh sách câu còn lỗi từ "session.criticalRepairRemainingIds".
+- Không reset về toàn bộ "drillQuestions" khi reload.
+- Chỉ giữ câu hỏi có ID hợp lệ trong question bank và phù hợp với stage.
+- Bảo toàn fallback an toàn cho session legacy.
+- Không đưa lại câu đã hoàn tất vào danh sách còn tồn đọng.
+- Không bỏ sót câu vẫn cần sửa.
+
+Kiểm tra cả luồng persist sau khi trả lời và chuyển stage. Không chỉ sửa giá trị khởi tạo local state.
+
+7.2. CramExamStage pause/resume timer
+
+Rà soát:
+
+- "src/features/cram/stages/CramExamStage.tsx"
+- "src/features/cram/Cram120Container.tsx"
+- "src/services/cramEngine.ts"
+- "src/types/cram.ts"
+
+Yêu cầu:
+
+1. Timer luôn đọc trạng thái pause mới nhất.
+2. Khi pause, countdown phải dừng.
+3. Khi pause, không được auto-submit.
+4. Khi resume, cộng thời gian pause đúng một lần.
+5. Resume không reset thời gian còn lại về full duration.
+6. Reload trong lúc pause phải giữ đúng trạng thái.
+7. Reload sau resume phải giữ đúng thời gian đã sử dụng.
+8. Giữ nguyên answers, flagged IDs, currentIndex và "activeCramExam".
+9. Auto-submit khi hết giờ chỉ xảy ra một lần.
+10. Không thay đổi tổng ngân sách Cram-120 7200 giây hoặc thời lượng 2 bài thi 20 phút.
+
+Có thể sử dụng ref/state đồng bộ để tránh stale closure. Tuy nhiên, mọi giải pháp phải có test xác minh thực tế, không chỉ thêm ref mà không chứng minh hiệu quả.
+
+7.3. Tôn trọng criticalMistakeFails
+
+Trong "evaluateExam()":
+
+- "criticalMistakeFails === true": sai hoặc bỏ trống câu điểm liệt khiến bài thi không đạt.
+- "criticalMistakeFails === false": lỗi câu điểm liệt không tự động đánh trượt; người thi vẫn phải đạt "passingScore".
+- "hasCriticalMistake" tiếp tục phản ánh thực tế có lỗi câu điểm liệt, độc lập với "passed".
+- "profileSnapshot.criticalMistakeFails" phải được lưu chính xác.
+- Nếu field optional không tồn tại trong profile legacy, mặc định tương thích với hành vi hiện tại: coi như "true".
+- Profile đang hoạt động phải giữ nguyên kết quả hiện tại.
+
+Không thay đổi "manifest.json" hoặc active profile.
+
+7.4. Tests
+
+- Critical Repair resume đúng danh sách còn lại.
+- Câu đã hoàn tất không xuất hiện trở lại.
+- ID không hợp lệ không gây crash.
+- Session legacy có fallback an toàn.
+- Pause dừng countdown.
+- Pause không auto-submit.
+- Resume cộng pause duration chính xác một lần.
+- Reload khi pause/resume không mất timing hoặc draft.
+- Auto-submit đúng một lần.
+- Critical rule "true": sai/bỏ trống critical → fail.
+- Critical rule "false": sai critical nhưng đủ điểm → pass.
+- Critical rule "false": không đủ điểm → fail.
+- Active profile hiện hành giữ nguyên kết quả.
+- Toàn bộ Cram-120 tests cũ vẫn PASS.
+
+Tạo:
+
+"docs/PHASE_B_AUD_07_REPORT.md"
+
+Chỉ chuyển AUD-08 khi PASS.
+
+---
+
+8. AUD-08 — STRICT BACKUP VALIDATION & SAFE IMPORT/EXPORT
+
+Đây là checkpoint bảo vệ dữ liệu người dùng. Ưu tiên tính toàn vẹn hơn việc cố gắng import mọi file bằng cách bỏ qua record lỗi.
+
+8.1. Tách backup service
+
+Rà soát:
+
+- "src/context/AppContext.tsx"
+- "src/components/SettingsView.tsx"
+- "src/types/quiz.ts"
+- "src/types/cram.ts"
+- "src/db/dexie.ts"
+- "data/questions.json"
+- Các docs/fixtures về backup.
+- Tests hiện tại.
+
+Tạo "src/services/backupService.ts" nếu chưa tồn tại.
+
+Chuyển logic phù hợp ra khỏi React Context, giữ API tương thích cần thiết.
+
+Không đổi Dexie schema.
+
+8.2. Tương thích backup v1/v2
+
+Trước khi viết validator, phải xác định format v1/v2 từ source, tài liệu hoặc fixture lịch sử.
+
+Yêu cầu:
+
+- Hỗ trợ backup "schemaVersion: 1" và "schemaVersion: 2" đúng theo format đã phát hành.
+- Không tự tăng schemaVersion nếu không cần thiết.
+- Các trường v2 có thể thiếu trong v1 phải được chuẩn hóa theo semantics legacy.
+- Backup cũ không có "unansweredCount"/"lastUnansweredAt" vẫn phải import được.
+- Backup mới phải round-trip chính xác metadata AUD-04.
+- Bảo toàn progress, bookmarks, examHistory, attempts, cramSessions và settings.
+- Giữ đúng chính sách hiện tại đối với ordinary active session; không tự thêm field mới vào format backup.
+- Không reject backup legacy hợp lệ chỉ vì thiếu field mới được bổ sung.
+
+Không tự giả định format v1. Nếu không thể xác định format lịch sử đáng tin cậy, dừng checkpoint và báo cáo.
+
+8.3. Strict validation và whitelist
+
+Không cast dữ liệu "unknown" thành "UserProgressItem", "ExamRecord", "AttemptRecord" hoặc "CramSession" trước khi validate.
+
+Validator cần:
+
+1. Kiểm tra root là plain object.
+2. Kiểm tra schemaVersion.
+3. Dùng whitelist field theo version và record type.
+4. Chặn các key nguy hiểm "__proto__", "prototype", "constructor".
+5. Kiểm tra required/optional fields.
+6. Kiểm tra enum và kiểu dữ liệu sâu.
+7. Kiểm tra number là finite, integer và đúng range.
+8. Kiểm tra timestamp hợp lệ.
+9. Kiểm tra "questionId" thuộc ngân hàng câu hỏi hiện hành.
+10. Kiểm tra "optionId" tồn tại trong câu tương ứng.
+11. Key trong progress map phải khớp "questionId".
+12. Kiểm tra duplicate primary IDs.
+13. Kiểm tra "ExamRecord" đầy đủ: questionIds, answers, score, counters, profileSnapshot, timestamps và booleans.
+14. Kiểm tra "AttemptRecord": questionId, selectedOptionId, isCorrect, mode, timestamp và optional IDs.
+15. Kiểm tra "CramSession" theo toàn bộ cấu trúc trong "src/types/cram.ts", bao gồm stage/status, budget, arrays, nested draft, readiness và baseline.
+16. "unansweredCount" phải là integer không âm.
+17. "lastUnansweredAt" phải hợp lệ nếu có.
+18. Không mutate trực tiếp object lấy từ JSON.parse. Hãy tạo object sạch mới từ những field đã xác thực.
+
+Không âm thầm bỏ qua record sai rồi vẫn import phần còn lại.
+
+Chính sách mặc định: nếu bất kỳ record hoặc field quan trọng nào không hợp lệ, từ chối toàn bộ backup và không thay đổi database hiện tại.
+
+Thông báo lỗi cần chỉ rõ loại record/field hoặc vị trí lỗi; không lộ stack trace.
+
+Có thể bỏ qua các field không liên quan nếu compatibility policy cho phép, nhưng tuyệt đối không được âm thầm loại bỏ dữ liệu cốt lõi.
+
+8.4. Atomic import
+
+Quy trình import:
+
+1. Đọc và parse JSON.
+2. Validate toàn bộ dữ liệu.
+3. Sanitize và tạo các collection đã xác thực.
+4. Chỉ khi tất cả bước trên PASS mới mở transaction ghi.
+5. Clear và bulkPut các stores trong cùng một Dexie transaction.
+6. Nếu bất kỳ write nào thất bại, toàn bộ transaction phải rollback.
+7. Chỉ cập nhật darkMode/settings trong React sau khi DB transaction thành công.
+8. Sau import thành công, reload global state nhất quán.
+9. Không để activeSession hoặc cramSession trong UI bị stale.
+10. Không tự reset database khi import thất bại.
+
+Test phải chứng minh DB không đổi khi JSON lỗi, validation fail hoặc transaction rollback.
+
+8.5. Export
+
+- Giữ schemaVersion và field names tương thích.
+- Dùng readonly transaction/snapshot nhất quán khi phù hợp.
+- Bảo toàn đầy đủ metadata mới từ AUD-04.
+- Không export các dữ liệu dở dang ngoài thiết kế format hiện tại.
+- Không làm thay đổi IndexedDB schema.
+- Export → import phải round-trip không mất dữ liệu.
+
+8.6. File size guard trước khi đọc
+
+Trong "SettingsView":
+
+- Giới hạn tối đa 5 MiB.
+- Kiểm tra "file.size" trước "FileReader.readAsText()".
+- File quá lớn phải bị reject trước khi nạp nội dung vào RAM.
+- File rỗng phải có thông báo rõ ràng.
+- Xử lý đầy đủ "onload", "onerror", "onabort" và lỗi đồng bộ.
+- Cho phép chọn lại cùng file sau khi xử lý.
+- Disable thao tác trong khi import đang chạy để tránh submit trùng.
+- Cleanup đúng khi component unmount.
+- Service layer cũng phải kiểm tra byte size của input; không chỉ dựa trên "string.length".
+- Không coi MIME type là bằng chứng bảo mật duy nhất.
+
+Không thêm package.
+
+8.7. Tests bắt buộc
+
+Tối thiểu phải có:
+
+- Backup v1 hợp lệ.
+- Backup v2 hợp lệ.
+- Export → import round-trip.
+- AUD-04 unanswered metadata round-trip.
+- JSON syntax lỗi.
+- Root không phải object.
+- Unsupported schemaVersion.
+- Progress key/questionId mismatch.
+- Question ID không tồn tại.
+- Option ID không hợp lệ.
+- Counter âm, sai kiểu, NaN/Infinity.
+- Enum không hợp lệ.
+- Timestamp sai.
+- Duplicate IDs.
+- CramSession nested fields sai.
+- "__proto__", "constructor", "prototype".
+- Record lỗi ở cuối file khiến toàn bộ import bị reject.
+- Transaction failure rollback toàn bộ.
+- Import thất bại không làm thay đổi bất kỳ record hiện tại.
+- File trên 5 MiB bị reject trước khi gọi readAsText.
+- FileReader onerror/onabort có thông báo phù hợp.
+- Legacy backup thiếu metadata AUD-04 vẫn import được.
+
+Tạo:
+
+"docs/PHASE_B_AUD_08_REPORT.md"
+
+Chỉ đánh dấu AUD-08 PASS nếu mọi điều kiện bắt buộc đạt.
+
+---
+
+9. PHASE 5 — INTEGRATION TEST TOÀN PHASE B
+
+Chỉ thực hiện sau khi AUD-05, AUD-06, AUD-07 và AUD-08 đều PASS.
+
+Chạy lại đầy đủ test suite và thực hiện browser QA bằng công cụ sẵn có nếu workspace hỗ trợ.
+
+9.1. Các luồng cần kiểm tra
+
+Active Session
+
+- Bắt đầu đề.
+- Lưu answers/flags.
+- Reload.
+- Khôi phục đúng session.
+- Bắt đầu đề mới.
+- Không resume nhầm đề cũ.
+
+Submit
+
+- Submit một lần.
+- Submit lặp.
+- Submit hai lần gần đồng thời.
+- Kiểm tra history, attempts, progress.
+- Không duplicate side effects.
+
+AUD-04
+
+- Bỏ trống câu thường.
+- Bỏ trống câu điểm liệt.
+- Review Queue có đúng câu.
+- Không tạo AttemptRecord giả.
+
+Storage Errors
+
+- Giả lập quota error.
+- Giả lập DB initialization failure.
+- Kiểm tra thông báo UI.
+- Không có trạng thái báo lưu thành công giả.
+
+Exam Timer
+
+- Chọn nhiều đáp án.
+- Thay đổi flags.
+- Timer không reset.
+- Auto-submit chỉ một lần.
+
+Cram-120
+
+- Reload Critical Repair.
+- Chỉ còn danh sách chưa hoàn tất.
+- Pause.
+- Reload.
+- Resume.
+- Thời gian không bị tính trùng.
+- Không auto-submit khi đang pause.
+
+Profile
+
+- Critical rule true.
+- Critical rule false.
+- Đúng kết quả theo profile.
+
+Backup
+
+- Import v1/v2.
+- Export/import round-trip.
+- Invalid backup không thay đổi DB.
+- File quá lớn bị reject trước khi đọc.
+
+9.2. Browser QA
+
+Nếu có browser automation sẵn, chạy production preview ở:
+
+- Desktop: 1440×900.
+- Mobile: 390×844.
+- Mobile hẹp: 360×800.
+
+Kiểm tra console errors, page errors, horizontal overflow và các luồng thực tế.
+
+Không cài dependency mới chỉ để chạy browser tests.
+
+Nếu không có browser automation, sử dụng test integration hiện tại và nêu rõ giới hạn.
+
+---
+
+10. QUALITY GATES CUỐI CÙNG
+
+Sau integration, chạy đầy đủ:
+
+bun install --frozen-lockfile
+bunx tsc -b
+bun run lint
+bun run test:coverage
+bun run build
+python3 scripts/validate_dataset.py
+python3 tests/test_golden_fixtures.py
+
+Mục tiêu nghiệm thu:
+
+Gate| Yêu cầu
+Install| Frozen lockfile, không thay package
+TypeScript| 0 errors
+ESLint| 0 errors, không tăng warning baseline không giải thích
+Vitest| Tất cả tests PASS
+Coverage| Không suy giảm không giải thích; branch mới có tests
+Build| PASS
+Dataset validation| 10/10
+Golden fixtures| 6/6
+Browser QA| Các luồng trong phạm vi PASS nếu có công cụ
+
+Không được coi "build PASS" là đủ nếu các regression tests nghiệp vụ chưa đạt.
+
+---
+
+11. DOCUMENTATION VÀ FINAL REPORT
+
+Sau mỗi AUD, tạo report riêng:
+
+- "docs/PHASE_B_AUD_05_REPORT.md"
+- "docs/PHASE_B_AUD_06_REPORT.md"
+- "docs/PHASE_B_AUD_07_REPORT.md"
+- "docs/PHASE_B_AUD_08_REPORT.md"
+
+Sau khi hoàn tất, tạo:
+
+- "docs/PHASE_B_FINAL_REPORT.md"
+
+Cập nhật:
+
+- "docs/REMEDIATION_ROADMAP.md"
+- "docs/FULL_CODEBASE_AUDIT.md" nếu cần đồng bộ trạng thái tổng quan.
+
+Không sửa hoặc viết lại các report lịch sử Phase A và "PHASE_B_AUD_04_REPORT.md".
+
+Phase B chỉ được đánh dấu "Completed (PASS)" khi AUD-04 đến AUD-08 đều PASS và integration tests toàn giai đoạn đạt yêu cầu.
+
+Nếu một AUD chưa hoàn thành, Phase B phải giữ trạng thái "In Progress" hoặc "Partial".
+
+11.1. Nội dung Final Report
+
+1. Executive Summary.
+2. Trạng thái từng AUD.
+3. Baseline trước và sau.
+4. Active-session policy và legacy recovery.
+5. Race-condition protection và submit idempotency.
+6. Timer lifecycle verification.
+7. Cram-120 resume/pause verification.
+8. Critical rule true/false verification.
+9. Backup v1/v2 compatibility.
+10. Strict validation và atomic rollback.
+11. AUD-04 metadata round-trip.
+12. Danh sách file thay đổi.
+13. Regression tests.
+14. Quality Gates.
+15. Browser QA và môi trường thực hiện.
+16. Rủi ro còn lại.
+17. Đề xuất task tiếp theo.
+
+---
+
+12. DEFINITION OF DONE
+
+Chỉ tuyên bố "PHASE B COMPLETED / PASS" khi tất cả điều kiện sau được chứng minh:
+
+- AUD-04 không regression.
+- AUD-05 PASS.
+- AUD-06 PASS.
+- AUD-07 PASS.
+- AUD-08 PASS.
+- Active session không bị mất hoặc khôi phục nhầm.
+- Submit không tạo side effects trùng lặp.
+- Storage failures được xử lý và thông báo.
+- Exam timer không reset theo render.
+- Cram-120 resume/pause chính xác.
+- "criticalMistakeFails" được tôn trọng.
+- Backup v1/v2 được validate và bảo toàn dữ liệu.
+- Import atomic, invalid backup không làm thay đổi DB.
+- Metadata AUD-04 được bảo toàn qua export/import.
+- Dexie vẫn schema v3.
+- Dataset, scoring, critical rules và ma trận thi không thay đổi.
+- Toàn bộ Quality Gates cuối cùng đạt.
+- Reports và roadmap đồng bộ.
+- Không commit, không push, không đổi branch.
+
+Nếu chưa đạt, báo cáo "PARTIAL" hoặc "FAIL". Không hạ tiêu chí, bỏ test hay thay đổi dữ liệu để tạo kết quả PASS giả.
+
+---
+
+13. FINAL RESPONSE FORMAT
+
+Báo cáo cuối cùng bắt đầu chính xác bằng:
+
+"# IDE"
+
+Trả lời bằng tiếng Việt, gồm:
+
+- Executive Summary: PASS / PARTIAL / FAIL.
+- Bảng trạng thái AUD-05 → AUD-08.
+- Các report đã tạo.
+- Những file/module quan trọng đã thay đổi.
+- Tests, coverage, lint, build, Python, golden fixtures.
+- Bằng chứng active session, idempotency, timer, Cram, backup.
+- Xác nhận Dexie schema, dataset, scoring và dependencies không đổi.
+- Những kiểm chứng bên ngoài chưa thực hiện.
+- Rủi ro còn lại.
+- Đề xuất giai đoạn tiếp theo.
+
+Không commit hoặc push.

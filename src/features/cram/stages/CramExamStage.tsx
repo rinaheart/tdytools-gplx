@@ -1,8 +1,12 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import type { Question, ExamProfile, ExamRecord, ActiveExamSession } from '../../../types/quiz';
 import type { CramSession, CramActiveExamDraft } from '../../../types/cram';
 import { EXAM_MODE_POLICY } from '../../../types/quiz';
 import { generateExam } from '../../../services/examEngine';
+import {
+  computeCramExamActiveElapsedSeconds,
+  computeCramExamRemainingSeconds
+} from '../../../services/cramEngine';
 import { submitExamAtomically } from '../../../services/attemptService';
 import { QuestionCard } from '../../../components/QuestionCard';
 import { Clock, AlertTriangle, ArrowRight, ArrowLeft, Flag } from 'lucide-react';
@@ -45,7 +49,7 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
   const examAllocatedSeconds = 1200;
 
   // Khôi phục bản nháp bài thi nếu có (bảo toàn 100% thời gian & câu trả lời qua F5 và Pause)
-  const initialDraft = useMemo<CramActiveExamDraft>(() => {
+  const [initialDraft] = useState<CramActiveExamDraft>(() => {
     if (session.activeCramExam && session.activeCramExam.examNumber === examNumber) {
       return session.activeCramExam;
     }
@@ -57,7 +61,7 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
       flaggedQuestionIds: [],
       currentIndex: 0
     };
-  }, [examNumber]);
+  });
 
   const [currentIndex, setCurrentIndex] = useState<number>(initialDraft.currentIndex);
   const [answers, setAnswers] = useState<Record<string, number | undefined>>(initialDraft.answers);
@@ -66,22 +70,35 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
 
-  const draftTimingRef = useRef({
-    startedAt: initialDraft.startedAt,
-    totalPausedSeconds: initialDraft.totalPausedSeconds,
-    pausedAt: initialDraft.pausedAt
-  });
+  const activeExam =
+    session.activeCramExam && session.activeCramExam.examNumber === examNumber
+      ? session.activeCramExam
+      : undefined;
 
-  // Đồng bộ timing khi người dùng bấm Pause / Resume trên thanh HUD của Cram120Container
+  const activeStartedAt = activeExam ? activeExam.startedAt : initialDraft.startedAt;
+  const activeTotalPausedSeconds = activeExam
+    ? activeExam.totalPausedSeconds
+    : initialDraft.totalPausedSeconds;
+  const activePausedAt = activeExam ? activeExam.pausedAt : initialDraft.pausedAt;
+
+  const activeTiming = useMemo(
+    () => ({
+      startedAt: activeStartedAt,
+      totalPausedSeconds: activeTotalPausedSeconds,
+      pausedAt: activePausedAt
+    }),
+    [activeStartedAt, activeTotalPausedSeconds, activePausedAt]
+  );
+
+  const draftTimingRef = useRef(activeTiming);
+  const isPausedRef = useRef<boolean>(session.isPaused);
+  const hasPersistedInitialDraftRef = useRef(false);
+
+  // Đồng bộ timing và trạng thái pause vào ref TRƯỚC timer effect
   useEffect(() => {
-    if (session.activeCramExam && session.activeCramExam.examNumber === examNumber) {
-      draftTimingRef.current = {
-        startedAt: session.activeCramExam.startedAt,
-        totalPausedSeconds: session.activeCramExam.totalPausedSeconds,
-        pausedAt: session.activeCramExam.pausedAt
-      };
-    }
-  }, [session.activeCramExam, examNumber]);
+    draftTimingRef.current = activeTiming;
+    isPausedRef.current = session.isPaused;
+  }, [activeTiming, session.isPaused]);
 
   const answersRef = useRef<Record<string, number | undefined>>(answers);
   useEffect(() => {
@@ -90,33 +107,39 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
 
   // Lưu khởi tạo draft nếu chưa có trong session
   useEffect(() => {
-    if (!session.activeCramExam || session.activeCramExam.examNumber !== examNumber) {
+    if (hasPersistedInitialDraftRef.current) return;
+    if (!activeExam) {
+      hasPersistedInitialDraftRef.current = true;
       onPersistDraft(initialDraft);
+    } else {
+      hasPersistedInitialDraftRef.current = true;
     }
-  }, [examNumber]);
-
-  const computeActiveElapsedSeconds = () => {
-    const { startedAt, totalPausedSeconds, pausedAt } = draftTimingRef.current;
-    const endRefMs = session.isPaused && pausedAt ? new Date(pausedAt).getTime() : Date.now();
-    const rawElapsed = Math.floor((endRefMs - new Date(startedAt).getTime()) / 1000);
-    return Math.max(0, rawElapsed - totalPausedSeconds);
-  };
+  }, [activeExam, initialDraft, onPersistDraft]);
 
   const [remainingSeconds, setRemainingSeconds] = useState(() =>
-    Math.max(0, examAllocatedSeconds - computeActiveElapsedSeconds())
+    computeCramExamRemainingSeconds(activeTiming, session.isPaused, examAllocatedSeconds)
   );
 
   const hasAutoSubmittedRef = useRef(false);
 
-  const executeSubmit = async () => {
+  const executeSubmit = useCallback(async () => {
     if (isSubmitting || hasAutoSubmittedRef.current) return;
     hasAutoSubmittedRef.current = true;
     setIsSubmitting(true);
     setShowSubmitConfirm(false);
 
     const completedAt = new Date();
-    const activeElapsedSec = Math.min(examAllocatedSeconds, computeActiveElapsedSeconds());
-    const effectiveStartedAt = new Date(completedAt.getTime() - activeElapsedSec * 1000).toISOString();
+    const activeElapsedSec = Math.min(
+      examAllocatedSeconds,
+      computeCramExamActiveElapsedSeconds(
+        draftTimingRef.current,
+        isPausedRef.current,
+        completedAt.getTime()
+      )
+    );
+    const effectiveStartedAt = new Date(
+      completedAt.getTime() - activeElapsedSec * 1000
+    ).toISOString();
 
     const activeSessionStub: ActiveExamSession = {
       examId: `cram_exam_${examNumber}_${session.id}`,
@@ -130,34 +153,65 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
       isSubmitted: true
     };
 
-    const record = await submitExamAtomically({
-      activeSession: activeSessionStub,
-      profile,
-      questions,
-      completedAt: completedAt.toISOString(),
-      mode: 'cram-120',
-      examType: 'random',
-      cramSessionId: session.id
-    });
+    try {
+      const record = await submitExamAtomically({
+        activeSession: activeSessionStub,
+        profile,
+        questions,
+        completedAt: completedAt.toISOString(),
+        mode: 'cram-120',
+        examType: 'random',
+        cramSessionId: session.id
+      });
 
-    onExamComplete(record);
-  };
+      onExamComplete(record);
+    } catch (err) {
+      hasAutoSubmittedRef.current = false;
+      setIsSubmitting(false);
+      throw err;
+    }
+  }, [
+    examAllocatedSeconds,
+    examNumber,
+    examQuestionIds,
+    isSubmitting,
+    onExamComplete,
+    profile,
+    questions,
+    session.id
+  ]);
+
+  const executeSubmitRef = useRef(executeSubmit);
+  useEffect(() => {
+    executeSubmitRef.current = executeSubmit;
+  }, [executeSubmit]);
 
   useEffect(() => {
-    if (session.isPaused || isSubmitting) return;
+    if (session.isPaused) {
+      setRemainingSeconds(
+        computeCramExamRemainingSeconds(activeTiming, true, examAllocatedSeconds)
+      );
+      return;
+    }
+    if (isSubmitting) return;
 
     const updateTimer = () => {
-      const left = Math.max(0, examAllocatedSeconds - computeActiveElapsedSeconds());
+      if (isPausedRef.current) return;
+      const left = computeCramExamRemainingSeconds(
+        draftTimingRef.current,
+        false,
+        examAllocatedSeconds
+      );
       setRemainingSeconds(left);
-      if (left <= 0) {
-        executeSubmit();
+      if (left <= 0 && !isPausedRef.current) {
+        void executeSubmitRef.current();
       }
     };
 
     updateTimer();
     const interval = setInterval(updateTimer, 1000);
     return () => clearInterval(interval);
-  }, [session.isPaused, isSubmitting]);
+  }, [session.isPaused, isSubmitting, activeTiming, examAllocatedSeconds]);
 
   const currentQ = examQuestions[currentIndex];
 
@@ -198,59 +252,80 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
     return () => window.removeEventListener('keydown', handleEsc);
   }, [showSubmitConfirm]);
 
-  const syncDraft = (
-    nextAnswers: Record<string, number | undefined>,
-    nextIdx: number,
-    nextFlaggedIds: string[] = flaggedIds
-  ) => {
-    onPersistDraft({
-      examNumber,
-      startedAt: draftTimingRef.current.startedAt,
-      totalPausedSeconds: draftTimingRef.current.totalPausedSeconds,
-      pausedAt: draftTimingRef.current.pausedAt,
-      answers: nextAnswers,
-      flaggedQuestionIds: nextFlaggedIds,
-      currentIndex: nextIdx
-    });
-  };
+  const syncDraft = useCallback(
+    (
+      nextAnswers: Record<string, number | undefined>,
+      nextIdx: number,
+      nextFlaggedIds: string[] = flaggedIds
+    ) => {
+      onPersistDraft({
+        examNumber,
+        startedAt: draftTimingRef.current.startedAt,
+        totalPausedSeconds: draftTimingRef.current.totalPausedSeconds,
+        pausedAt: draftTimingRef.current.pausedAt,
+        answers: nextAnswers,
+        flaggedQuestionIds: nextFlaggedIds,
+        currentIndex: nextIdx
+      });
+    },
+    [examNumber, flaggedIds, onPersistDraft]
+  );
 
-  const navigateToQuestion = (nextIdx: number) => {
-    if (examQuestions.length === 0) return;
-    const clamped = Math.max(0, Math.min(examQuestions.length - 1, nextIdx));
-    setCurrentIndex(clamped);
-    syncDraft(answers, clamped);
-    scrollToTop('smooth');
-  };
+  const navigateToQuestion = useCallback(
+    (nextIdx: number) => {
+      if (examQuestions.length === 0) return;
+      const clamped = Math.max(0, Math.min(examQuestions.length - 1, nextIdx));
+      setCurrentIndex(clamped);
+      syncDraft(answers, clamped);
+      scrollToTop('smooth');
+    },
+    [answers, examQuestions.length, syncDraft]
+  );
 
-  const handleToggleFlag = (questionId: string) => {
-    if (isSubmitting || session.isPaused) return;
-    const nextFlags = flaggedIds.includes(questionId)
-      ? flaggedIds.filter(id => id !== questionId)
-      : [...flaggedIds, questionId];
-    setFlaggedIds(nextFlags);
-    syncDraft(answers, currentIndex, nextFlags);
-  };
+  const handleToggleFlag = useCallback(
+    (questionId: string) => {
+      if (isSubmitting || session.isPaused) return;
+      const nextFlags = flaggedIds.includes(questionId)
+        ? flaggedIds.filter(id => id !== questionId)
+        : [...flaggedIds, questionId];
+      setFlaggedIds(nextFlags);
+      syncDraft(answers, currentIndex, nextFlags);
+    },
+    [answers, currentIndex, flaggedIds, isSubmitting, session.isPaused, syncDraft]
+  );
 
-  const handleSelectOption = (optionId: number) => {
-    if (!currentQ || isSubmitting || session.isPaused) return;
-    const isUnselecting = answers[currentQ.id] === optionId;
-    const nextAnswers = {
-      ...answers,
-      [currentQ.id]: isUnselecting ? undefined : optionId
-    };
-    setAnswers(nextAnswers);
+  const handleSelectOption = useCallback(
+    (optionId: number) => {
+      if (!currentQ || isSubmitting || session.isPaused) return;
+      const isUnselecting = answers[currentQ.id] === optionId;
+      const nextAnswers = {
+        ...answers,
+        [currentQ.id]: isUnselecting ? undefined : optionId
+      };
+      setAnswers(nextAnswers);
 
-    const willAdvance = autoAdvance && !isUnselecting && currentIndex < examQuestions.length - 1;
-    syncDraft(nextAnswers, willAdvance ? currentIndex + 1 : currentIndex);
+      const willAdvance = autoAdvance && !isUnselecting && currentIndex < examQuestions.length - 1;
+      syncDraft(nextAnswers, willAdvance ? currentIndex + 1 : currentIndex);
 
-    if (willAdvance) {
-      if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
-      autoAdvanceTimerRef.current = setTimeout(() => {
-        setCurrentIndex(prev => Math.min(examQuestions.length - 1, prev + 1));
-        scrollToTop('smooth');
-      }, 250);
-    }
-  };
+      if (willAdvance) {
+        if (autoAdvanceTimerRef.current) clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = setTimeout(() => {
+          setCurrentIndex(prev => Math.min(examQuestions.length - 1, prev + 1));
+          scrollToTop('smooth');
+        }, 250);
+      }
+    },
+    [
+      answers,
+      autoAdvance,
+      currentIndex,
+      currentQ,
+      examQuestions.length,
+      isSubmitting,
+      session.isPaused,
+      syncDraft
+    ]
+  );
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -274,7 +349,15 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [examQuestions.length, session.isPaused, showSubmitConfirm, currentIndex, currentQ, answers, flaggedIds, autoAdvance]);
+  }, [
+    session.isPaused,
+    showSubmitConfirm,
+    currentIndex,
+    currentQ,
+    navigateToQuestion,
+    handleToggleFlag,
+    handleSelectOption
+  ]);
 
   const handleRequestSubmit = () => {
     const answeredCount = Object.values(answers).filter(v => v !== undefined).length;

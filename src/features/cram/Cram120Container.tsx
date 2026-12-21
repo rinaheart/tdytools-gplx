@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import type { Question, ExamProfile, ExamRecord, UserProgressItem, ActivityMode } from '../../types/quiz';
 import type { CramSession, CramStage, CramActiveExamDraft } from '../../types/cram';
 import {
@@ -8,7 +8,8 @@ import {
   abandonCramSession,
   advanceCramStage,
   selectWeaknessSprintIds,
-  calculateCramReadiness
+  calculateCramReadiness,
+  computeCramSessionRemainingSeconds
 } from '../../services/cramEngine';
 
 import { CramDrillStage } from './stages/CramDrillStage';
@@ -56,30 +57,35 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
   const [currentSession, setCurrentSession] = useState<CramSession>(session);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [localExams, setLocalExams] = useState<Record<string, ExamRecord>>({});
+  const loadedExamIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let isMounted = true;
     const loadMissingExams = async () => {
       const neededIds = [currentSession.exam1Id, currentSession.exam2Id].filter(Boolean) as string[];
       for (const id of neededIds) {
-        if (!localExams[id] && !examHistory.some(e => e.id === id)) {
+        if (!loadedExamIdsRef.current.has(id) && !examHistory.some(e => e.id === id)) {
           const rec = await db.examHistory.get(id);
           if (rec && isMounted) {
+            loadedExamIdsRef.current.add(id);
             setLocalExams(prev => ({ ...prev, [id]: rec }));
           }
         }
       }
     };
-    loadMissingExams();
+    void loadMissingExams();
     return () => {
       isMounted = false;
     };
   }, [currentSession.exam1Id, currentSession.exam2Id, examHistory]);
 
-  const getExamRecord = (id?: string): ExamRecord | undefined => {
-    if (!id) return undefined;
-    return localExams[id] || examHistory.find(e => e.id === id);
-  };
+  const getExamRecord = useCallback(
+    (id?: string): ExamRecord | undefined => {
+      if (!id) return undefined;
+      return localExams[id] || examHistory.find(e => e.id === id);
+    },
+    [examHistory, localExams]
+  );
 
   const currentSessionRef = useRef<CramSession>(currentSession);
   useEffect(() => {
@@ -87,6 +93,7 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
   }, [currentSession]);
 
   useEffect(() => {
+    currentSessionRef.current = session;
     setCurrentSession(session);
   }, [session]);
 
@@ -99,36 +106,49 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
     return () => window.removeEventListener('keydown', handleEsc);
   }, [showExitConfirm]);
 
-  const handleStageRecordAnswer = (questionId: string, selectedOptionId: number) => {
-    onRecordAnswer(questionId, selectedOptionId, {
-      mode: 'cram-120',
-      sessionId: currentSessionRef.current.id
-    });
-  };
+  const handleStageRecordAnswer = useCallback(
+    (questionId: string, selectedOptionId: number) => {
+      onRecordAnswer(questionId, selectedOptionId, {
+        mode: 'cram-120',
+        sessionId: currentSessionRef.current.id
+      });
+    },
+    [onRecordAnswer]
+  );
 
-  const handlePersistPatch = async (patch: Partial<CramSession>) => {
-    const merged: CramSession = {
-      ...currentSessionRef.current,
-      ...patch
-    };
-    currentSessionRef.current = merged;
-    setCurrentSession(merged);
-    await saveCramSession(merged);
-  };
+  const handlePersistPatch = useCallback(
+    async (patch: Partial<CramSession>) => {
+      const merged: CramSession = {
+        ...currentSessionRef.current,
+        ...patch
+      };
+      currentSessionRef.current = merged;
+      setCurrentSession(merged);
+      onUpdateSession(merged);
+      await saveCramSession(merged);
+    },
+    [onUpdateSession]
+  );
 
-  const handlePersistExamDraft = async (draft: CramActiveExamDraft) => {
-    await handlePersistPatch({ activeCramExam: draft });
-  };
+  const handlePersistExamDraft = useCallback(
+    async (draft: CramActiveExamDraft) => {
+      await handlePersistPatch({ activeCramExam: draft });
+    },
+    [handlePersistPatch]
+  );
 
-  const [remainingTotalSeconds, setRemainingTotalSeconds] = useState(() => {
-    const deadlineMs = new Date(currentSession.deadlineAt).getTime();
-    return Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000));
-  });
+  const [remainingTotalSeconds, setRemainingTotalSeconds] = useState(() =>
+    computeCramSessionRemainingSeconds(currentSession)
+  );
 
-  const handleSessionExpired = async () => {
+  const handleSessionExpired = useCallback(async () => {
     const freshSession = currentSessionRef.current;
-    const exam1Rec = getExamRecord(freshSession.exam1Id) || (freshSession.exam1Id ? await db.examHistory.get(freshSession.exam1Id) : undefined);
-    const exam2Rec = getExamRecord(freshSession.exam2Id) || (freshSession.exam2Id ? await db.examHistory.get(freshSession.exam2Id) : undefined);
+    const exam1Rec =
+      getExamRecord(freshSession.exam1Id) ||
+      (freshSession.exam1Id ? await db.examHistory.get(freshSession.exam1Id) : undefined);
+    const exam2Rec =
+      getExamRecord(freshSession.exam2Id) ||
+      (freshSession.exam2Id ? await db.examHistory.get(freshSession.exam2Id) : undefined);
     const readiness = calculateCramReadiness(freshSession, exam1Rec, exam2Rec);
 
     const expiredSession: CramSession = {
@@ -138,31 +158,45 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
       readiness
     };
 
+    currentSessionRef.current = expiredSession;
     setCurrentSession(expiredSession);
     onUpdateSession(expiredSession);
     await saveCramSession(expiredSession);
-  };
+  }, [getExamRecord, onUpdateSession]);
+
+  const handleSessionExpiredRef = useRef(handleSessionExpired);
+  useEffect(() => {
+    handleSessionExpiredRef.current = handleSessionExpired;
+  }, [handleSessionExpired]);
 
   useEffect(() => {
-    if (currentSession.isPaused || currentSession.status !== 'active') return;
+    if (currentSession.isPaused) {
+      setRemainingTotalSeconds(computeCramSessionRemainingSeconds(currentSessionRef.current));
+      return;
+    }
+    if (currentSession.status !== 'active') return;
 
-    const timer = setInterval(() => {
-      const deadlineMs = new Date(currentSessionRef.current.deadlineAt).getTime();
-      const diff = Math.max(0, Math.floor((deadlineMs - Date.now()) / 1000));
+    const updateRemaining = () => {
+      if (currentSessionRef.current.isPaused) return;
+      const diff = computeCramSessionRemainingSeconds(currentSessionRef.current);
       setRemainingTotalSeconds(diff);
 
       if (diff <= 0) {
         clearInterval(timer);
-        handleSessionExpired();
+        void handleSessionExpiredRef.current();
       }
-    }, 1000);
+    };
+
+    const timer = setInterval(updateRemaining, 1000);
+    updateRemaining();
 
     return () => clearInterval(timer);
-  }, [currentSession.deadlineAt, currentSession.isPaused, currentSession.status]);
+  }, [currentSession.deadlineAt, currentSession.isPaused, currentSession.pausedAt, currentSession.status]);
 
   const handleTogglePause = async () => {
     const fresh = currentSessionRef.current;
     const updated = fresh.isPaused ? resumeCramSession(fresh) : pauseCramSession(fresh);
+    currentSessionRef.current = updated;
     setCurrentSession(updated);
     onUpdateSession(updated);
     await saveCramSession(updated);

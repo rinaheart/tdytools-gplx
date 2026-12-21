@@ -6,7 +6,7 @@ import type { ActiveExamSession, ExamProfile, Question, UserProgressItem } from 
 import { db } from '../../db/dexie';
 import { generateExam, saveActiveSession } from '../examEngine';
 import { createDefaultProgress, getQuestionsNeedingReview } from '../learningEngine';
-import { recordAttempt, submitExamAtomically } from '../attemptService';
+import { recordAttempt, submitExamAtomically, ExamSubmitConflictError } from '../attemptService';
 import { resetTestDatabase, teardownTestDatabase } from './setup';
 
 const ALL_QUESTIONS = questionsData as Question[];
@@ -481,33 +481,143 @@ describe('submitExamAtomically()', () => {
   });
 
   /**
-   * CHARACTERIZATION TEST (resubmit idempotency):
-   * `examHistory.put` ghi đè theo `id`, nhưng `attempts.bulkAdd` dùng ID ngẫu nhiên
-   * nên gọi lại `submitExamAtomically` cùng `examId` sẽ tạo bản ghi attempt trùng lặp
-   * và cộng dồn `progress.attempts`.
+   * REGRESSION TESTS (AUD-05 — Submit Idempotency & Conflict Protection):
+   * - Gọi lặp lại submitExamAtomically() cùng examId (tuần tự hoặc đồng thời) phải trả về bản ghi gốc,
+   *   không nhân đôi AttemptRecord, không tăng lặp progress.attempts hay unansweredCount (AUD-04).
+   * - Payload xung đột cùng examId không được overwrite examHistory/attempts/progress đã lưu.
    */
-  it('[characterization] submit lặp lại cùng examId ghi đè examHistory nhưng tạo duplicate attempts và nhân đôi progress', async () => {
+  it('[AUD-05] submit cùng examId hai lần tuần tự (khác completedAt) là idempotent, không nhân đôi attempts/progress', async () => {
     const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10007);
     const firstQ = Q_MAP.get(qIds[0])!;
+    const secondQ = Q_MAP.get(qIds[1])!; // bỏ trống để xác nhận AUD-04 không bị tăng lặp
     const session = makeExamSession('exam-dup-submit', qIds, {
       [firstQ.id]: getCorrectOptionId(firstQ)
     });
+    await saveActiveSession(session);
 
-    await submitExamAtomically({
+    const firstRecord = await submitExamAtomically({
       activeSession: session,
       profile: ACTIVE_PROFILE,
       questions: ALL_QUESTIONS,
       completedAt: '2026-12-20T10:05:00.000Z'
     });
-    await submitExamAtomically({
+
+    // Retry với completedAt mới -> vẫn trả về bản ghi gốc và không thêm side effects
+    const secondRecord = await submitExamAtomically({
       activeSession: session,
       profile: ACTIVE_PROFILE,
       questions: ALL_QUESTIONS,
-      completedAt: '2026-12-20T10:06:00.000Z'
+      completedAt: '2026-12-20T10:06:30.000Z'
     });
 
+    expect(secondRecord).toEqual(firstRecord);
+    expect(secondRecord.completedAt).toBe('2026-12-20T10:05:00.000Z');
     expect(await db.examHistory.count()).toBe(1);
-    expect(await db.attempts.count()).toBe(2);
-    expect((await db.progress.get(firstQ.id))?.attempts).toBe(2);
+    expect(await db.attempts.count()).toBe(1);
+    expect((await db.progress.get(firstQ.id))?.attempts).toBe(1);
+    expect((await db.progress.get(secondQ.id))?.unansweredCount).toBe(1);
+    expect(await db.activeSession.count()).toBe(0);
+  });
+
+  it('[AUD-05] submit cùng examId đồng thời (Promise.all) được bảo vệ bởi transaction, không nhân đôi side effects', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10011);
+    const answeredQ = Q_MAP.get(qIds[0])!;
+    const blankQ = Q_MAP.get(qIds[1])!;
+    const session = makeExamSession('exam-concurrent-submit', qIds, {
+      [answeredQ.id]: getCorrectOptionId(answeredQ)
+    });
+    await saveActiveSession(session);
+
+    const [recA, recB] = await Promise.all([
+      submitExamAtomically({
+        activeSession: session,
+        profile: ACTIVE_PROFILE,
+        questions: ALL_QUESTIONS,
+        completedAt: '2026-12-20T10:10:00.000Z'
+      }),
+      submitExamAtomically({
+        activeSession: session,
+        profile: ACTIVE_PROFILE,
+        questions: ALL_QUESTIONS,
+        completedAt: '2026-12-20T10:10:01.000Z'
+      })
+    ]);
+
+    expect(recA).toEqual(recB);
+    expect(await db.examHistory.count()).toBe(1);
+    expect(await db.attempts.count()).toBe(1);
+    expect((await db.progress.get(answeredQ.id))?.attempts).toBe(1);
+    expect((await db.progress.get(blankQ.id))?.unansweredCount).toBe(1);
+    expect(await db.activeSession.count()).toBe(0);
+  });
+
+  it('[AUD-05] payload xung đột cùng examId ném ExamSubmitConflictError và không overwrite dữ liệu đã lưu', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10012);
+    const firstQ = Q_MAP.get(qIds[0])!;
+    const originalSession = makeExamSession('exam-conflict-id', qIds, {
+      [firstQ.id]: getCorrectOptionId(firstQ)
+    });
+
+    const saved = await submitExamAtomically({
+      activeSession: originalSession,
+      profile: ACTIVE_PROFILE,
+      questions: ALL_QUESTIONS,
+      completedAt: '2026-12-20T10:12:00.000Z'
+    });
+
+    // 1. Khác đáp án
+    const diffAnswersSession: ActiveExamSession = {
+      ...originalSession,
+      answers: { [firstQ.id]: getWrongOptionId(firstQ) }
+    };
+    await expect(
+      submitExamAtomically({
+        activeSession: diffAnswersSession,
+        profile: ACTIVE_PROFILE,
+        questions: ALL_QUESTIONS,
+        completedAt: '2026-12-20T10:13:00.000Z'
+      })
+    ).rejects.toThrow(ExamSubmitConflictError);
+
+    // 2. Khác startedAt
+    const diffStartedSession: ActiveExamSession = {
+      ...originalSession,
+      startedAt: '2026-12-20T09:00:00.000Z'
+    };
+    await expect(
+      submitExamAtomically({
+        activeSession: diffStartedSession,
+        profile: ACTIVE_PROFILE,
+        questions: ALL_QUESTIONS
+      })
+    ).rejects.toThrow(/startedAt/);
+
+    // 3. Khác questionIds
+    const diffQuestionsSession: ActiveExamSession = {
+      ...originalSession,
+      questionIds: [...qIds].reverse()
+    };
+    await expect(
+      submitExamAtomically({
+        activeSession: diffQuestionsSession,
+        profile: ACTIVE_PROFILE,
+        questions: ALL_QUESTIONS
+      })
+    ).rejects.toThrow(/questionIds/);
+
+    // 4. Khác profileId
+    const otherProfile: ExamProfile = { ...ACTIVE_PROFILE, id: 'OTHER_PROFILE' };
+    await expect(
+      submitExamAtomically({
+        activeSession: originalSession,
+        profile: otherProfile,
+        questions: ALL_QUESTIONS
+      })
+    ).rejects.toThrow(/profileId/);
+
+    // Dữ liệu gốc trong DB hoàn toàn không bị thay đổi
+    expect(await db.examHistory.get('exam-conflict-id')).toEqual(saved);
+    expect(await db.attempts.count()).toBe(1);
+    expect((await db.progress.get(firstQ.id))?.attempts).toBe(1);
   });
 });

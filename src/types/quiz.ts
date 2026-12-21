@@ -94,6 +94,10 @@ export interface UserProgressItem {
   firstAttemptAt?: string;
   lastAttemptAt?: string;
   lastCorrectAt?: string;
+  /** Số lần câu hỏi xuất hiện trong đề thi nhưng bị bỏ trống (không tạo AttemptRecord giả) */
+  unansweredCount?: number;
+  /** Thời điểm gần nhất câu hỏi bị bỏ trống trong đề thi */
+  lastUnansweredAt?: string;
 }
 
 export interface ActiveExamSession {

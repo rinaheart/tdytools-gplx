@@ -8,7 +8,11 @@ import type {
   ActivityMode
 } from '../types/quiz';
 import { db } from '../db/dexie';
-import { createDefaultProgress, updateProgressOnAnswer } from './learningEngine';
+import {
+  createDefaultProgress,
+  updateProgressOnAnswer,
+  updateProgressOnUnanswered
+} from './learningEngine';
 import { evaluateExam } from './examEngine';
 import rawQuestions from '../../data/questions.json';
 
@@ -102,34 +106,40 @@ export async function submitExamAtomically({
   await db.transaction('rw', db.examHistory, db.attempts, db.progress, db.activeSession, async () => {
     await db.examHistory.put(record);
 
-    const answeredEntries = Object.entries(record.answers).filter(([_, ans]) => ans.selectedOptionId !== undefined);
+    const answerEntries = Object.entries(record.answers);
 
-    if (answeredEntries.length > 0) {
-      const qIds = answeredEntries.map(([qId]) => qId);
+    if (answerEntries.length > 0) {
+      const qIds = answerEntries.map(([qId]) => qId);
       const existingItems = await db.progress.where('questionId').anyOf(qIds).toArray();
       const existingMap = new Map(existingItems.map(item => [item.questionId, item]));
 
       const attemptsToInsert: AttemptRecord[] = [];
       const progressToPut: UserProgressItem[] = [];
 
-      for (const [qId, ans] of answeredEntries) {
-        attemptsToInsert.push({
-          id: `att_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
-          questionId: qId,
-          selectedOptionId: ans.selectedOptionId!,
-          isCorrect: ans.isCorrect,
-          mode,
-          sessionId: cramSessionId,
-          examId: record.id,
-          timestamp: completedAt
-        });
-
+      for (const [qId, ans] of answerEntries) {
         const base = existingMap.get(qId) || createDefaultProgress(qId);
-        const updated = updateProgressOnAnswer(base, ans.isCorrect, completedAt);
-        progressToPut.push(updated);
+
+        if (ans.selectedOptionId !== undefined) {
+          attemptsToInsert.push({
+            id: `att_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`,
+            questionId: qId,
+            selectedOptionId: ans.selectedOptionId,
+            isCorrect: ans.isCorrect,
+            mode,
+            sessionId: cramSessionId,
+            examId: record.id,
+            timestamp: completedAt
+          });
+          progressToPut.push(updateProgressOnAnswer(base, ans.isCorrect, completedAt));
+        } else {
+          // Không tạo AttemptRecord giả cho câu bỏ trống; chỉ đánh dấu cần ôn tập trong db.progress
+          progressToPut.push(updateProgressOnUnanswered(base, completedAt));
+        }
       }
 
-      await db.attempts.bulkAdd(attemptsToInsert);
+      if (attemptsToInsert.length > 0) {
+        await db.attempts.bulkAdd(attemptsToInsert);
+      }
       await db.progress.bulkPut(progressToPut);
     }
 

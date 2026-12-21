@@ -82,6 +82,24 @@ export function updateProgressOnAnswer(
   };
 }
 
+/**
+ * Cập nhật tiến độ cho câu hỏi xuất hiện trong đề thi nhưng không được người học chọn đáp án.
+ * Không tăng attempts/incorrectCount/consecutiveIncorrect để bảo toàn phân biệt giữa
+ * "trả lời sai thực tế" và "bỏ trống", đồng thời đưa câu hỏi vào trạng thái 'review'.
+ */
+export function updateProgressOnUnanswered(
+  prev: UserProgressItem,
+  nowIso: string = new Date().toISOString()
+): UserProgressItem {
+  return {
+    ...prev,
+    consecutiveCorrect: 0,
+    status: 'review',
+    unansweredCount: (prev.unansweredCount ?? 0) + 1,
+    lastUnansweredAt: nowIso
+  };
+}
+
 export async function toggleBookmark(questionId: string): Promise<boolean> {
   const existing = await db.progress.get(questionId);
   const base = existing || createDefaultProgress(questionId);
@@ -92,9 +110,9 @@ export async function toggleBookmark(questionId: string): Promise<boolean> {
 
 /**
  * Danh sách động các câu cần ôn (Single Source of Truth cho Sidebar, Dashboard, ReviewQueueView & Cram):
- * - Mặc định (includeUnseenCritical = false): Các câu người học đã làm nhưng đang sai ('review'),
- *   có chuỗi sai liên tiếp > 0, hoặc câu điểm liệt đã làm nhưng chưa đạt 'mastered'.
- * - Khi includeUnseenCritical = true: Bổ sung cả các câu điểm liệt chưa từng làm.
+ * - Mặc định (includeUnseenCritical = false): Các câu người học đã làm hoặc đã bỏ trống trong đề thi
+ *   đang ở trạng thái 'review', có chuỗi sai liên tiếp > 0, hoặc câu điểm liệt đã làm nhưng chưa đạt 'mastered'.
+ * - Khi includeUnseenCritical = true: Bổ sung cả các câu điểm liệt chưa từng làm/bỏ trống.
  */
 export function getQuestionsNeedingReview(
   questions: Question[],
@@ -103,7 +121,8 @@ export function getQuestionsNeedingReview(
 ): Question[] {
   return questions.filter(q => {
     const p = progressMap.get(q.id);
-    if (!p || p.attempts === 0) {
+    const hasUnanswered = (p?.unansweredCount ?? 0) > 0;
+    if (!p || (p.attempts === 0 && !hasUnanswered)) {
       return includeUnseenCritical && q.isCritical;
     }
     return (
@@ -114,13 +133,23 @@ export function getQuestionsNeedingReview(
   });
 }
 
+function getLatestReviewEventAt(progress: UserProgressItem): string | undefined {
+  if (progress.lastAttemptAt && progress.lastUnansweredAt) {
+    return new Date(progress.lastUnansweredAt).getTime() > new Date(progress.lastAttemptAt).getTime()
+      ? progress.lastUnansweredAt
+      : progress.lastAttemptAt;
+  }
+  return progress.lastAttemptAt || progress.lastUnansweredAt;
+}
+
 export function calculateReviewPriorityScore(
   question: Question,
   progress?: UserProgressItem,
   nowIso: string = new Date().toISOString(),
   weights: ReviewWeights = DEFAULT_REVIEW_WEIGHTS
 ): number {
-  if (!progress || progress.status === 'unseen' || progress.attempts === 0) {
+  const hasUnanswered = (progress?.unansweredCount ?? 0) > 0;
+  if (!progress || (progress.status === 'unseen' && !hasUnanswered) || (progress.attempts === 0 && !hasUnanswered)) {
     return question.isCritical ? weights.criticalUnseen : weights.unseen;
   }
 
@@ -128,14 +157,18 @@ export function calculateReviewPriorityScore(
   if (question.isCritical) score += weights.critical;
   if (progress.status === 'review') score += weights.inReview;
 
-  const acc = progress.attempts > 0 ? progress.correctCount / progress.attempts : 0;
-  if (acc < 0.5) score += weights.veryLowAccuracy;
-  else if (acc < 0.7) score += weights.lowAccuracy;
+  // Chỉ tính tỷ lệ chính xác khi người học thực sự đã trả lời (không xem bỏ trống là 0% sai thực tế)
+  if (progress.attempts > 0) {
+    const acc = progress.correctCount / progress.attempts;
+    if (acc < 0.5) score += weights.veryLowAccuracy;
+    else if (acc < 0.7) score += weights.lowAccuracy;
+  }
 
   if (progress.consecutiveIncorrect >= 2) score += weights.repeatedMistakes;
 
-  if (progress.lastAttemptAt) {
-    const daysSince = (new Date(nowIso).getTime() - new Date(progress.lastAttemptAt).getTime()) / (1000 * 60 * 60 * 24);
+  const lastEventAt = getLatestReviewEventAt(progress);
+  if (lastEventAt) {
+    const daysSince = (new Date(nowIso).getTime() - new Date(lastEventAt).getTime()) / (1000 * 60 * 60 * 24);
     if (daysSince > 7) score += 20;
     else if (daysSince > 3) score += 10;
   }

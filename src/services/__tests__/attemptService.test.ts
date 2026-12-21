@@ -218,18 +218,19 @@ describe('submitExamAtomically()', () => {
   });
 
   /**
-   * CHARACTERIZATION TESTS (AUD-04 — Câu bỏ trống):
-   * Xác minh hành vi thực tế tại `src/services/attemptService.ts:105`:
-   * Chỉ những câu có `selectedOptionId !== undefined` mới được đưa vào `db.attempts`
-   * và cập nhật `db.progress`, trong khi `examHistory` vẫn chấm câu bỏ trống là sai
-   * (và nếu là câu điểm liệt thì đánh trượt cả đề).
+   * REGRESSION TESTS (AUD-04 — Unanswered Questions & Review Queue Integrity):
+   * - Câu thường và câu điểm liệt bỏ trống KHÔNG tạo AttemptRecord giả và KHÔNG tăng attempts/incorrectCount.
+   * - Chúng được cập nhật status='review', unansweredCount+1, lastUnansweredAt trong cùng transaction.
+   * - `getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, false)` trả về cả câu sai thực tế lẫn câu bỏ trống.
    */
-  it('[characterization AUD-04] câu thường và câu điểm liệt bị bỏ trống KHÔNG ghi vào attempts/progress/ReviewQueue mặc định dù examHistory chấm trượt', async () => {
+  it('[AUD-04] câu thường và câu điểm liệt bỏ trống được đưa vào Review Queue mà không tạo AttemptRecord giả', async () => {
     const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10004);
     const critId = qIds.find(id => Q_MAP.get(id)!.isCritical)!;
     const nonCritIds = qIds.filter(id => id !== critId);
     const blankNormalId = nonCritIds[0];
     const wrongNormalId = nonCritIds[1];
+    const correctNormalId = nonCritIds[2];
+    const completedAt = '2026-12-20T10:15:00.000Z';
 
     const answers: Record<string, number | undefined> = {};
     for (const id of qIds) {
@@ -248,42 +249,134 @@ describe('submitExamAtomically()', () => {
       activeSession: session,
       profile: ACTIVE_PROFILE,
       questions: ALL_QUESTIONS,
-      completedAt: '2026-12-20T10:15:00.000Z'
+      completedAt
     });
 
-    // examHistory phản ánh đầy đủ câu bỏ trống và đánh trượt điểm liệt
-    expect(record.unansweredCount).toBe(2);
+    // Semantics chấm thi giữ nguyên tuyệt đối
+    expect(record.score).toBe(27);
+    expect(record.correctCount).toBe(27);
     expect(record.incorrectCount).toBe(1);
+    expect(record.unansweredCount).toBe(2);
     expect(record.hasCriticalMistake).toBe(true);
     expect(record.passed).toBe(false);
     expect(record.answers[critId].selectedOptionId).toBeUndefined();
     expect(record.answers[blankNormalId].selectedOptionId).toBeUndefined();
 
-    // Nhưng attempts và progress CHỈ ghi 28 câu đã chọn đáp án
+    // Chỉ có 28 AttemptRecord cho 28 câu thực sự trả lời (KHÔNG tạo AttemptRecord giả cho 2 câu bỏ trống)
     const attempts = await db.attempts.toArray();
     expect(attempts).toHaveLength(28);
     expect(attempts.find(a => a.questionId === critId)).toBeUndefined();
     expect(attempts.find(a => a.questionId === blankNormalId)).toBeUndefined();
     expect(attempts.find(a => a.questionId === wrongNormalId)?.isCorrect).toBe(false);
+    expect(attempts.find(a => a.questionId === correctNormalId)?.isCorrect).toBe(true);
 
-    expect(await db.progress.get(critId)).toBeUndefined();
-    expect(await db.progress.get(blankNormalId)).toBeUndefined();
-    expect((await db.progress.get(wrongNormalId))?.status).toBe('review');
+    // Progress của 2 câu bỏ trống: status='review', unansweredCount=1, attempts/incorrectCount giữ 0
+    const critProg = await db.progress.get(critId);
+    expect(critProg).toEqual({
+      ...createDefaultProgress(critId),
+      status: 'review',
+      unansweredCount: 1,
+      lastUnansweredAt: completedAt
+    });
+    const blankProg = await db.progress.get(blankNormalId);
+    expect(blankProg).toEqual({
+      ...createDefaultProgress(blankNormalId),
+      status: 'review',
+      unansweredCount: 1,
+      lastUnansweredAt: completedAt
+    });
 
-    // Review Queue mặc định (includeUnseenCritical = false) chỉ thấy câu trả lời sai, KHÔNG thấy 2 câu bỏ trống
+    // Câu trả lời sai và câu trả lời đúng được xử lý đúng 1 lần duy nhất
+    const wrongProg = await db.progress.get(wrongNormalId);
+    expect(wrongProg?.attempts).toBe(1);
+    expect(wrongProg?.incorrectCount).toBe(1);
+    expect(wrongProg?.consecutiveIncorrect).toBe(1);
+    expect(wrongProg?.status).toBe('review');
+    expect(wrongProg?.unansweredCount).toBeUndefined();
+
+    const correctProg = await db.progress.get(correctNormalId);
+    expect(correctProg?.attempts).toBe(1);
+    expect(correctProg?.correctCount).toBe(1);
+    expect(correctProg?.status).toBe('learning');
+    expect(correctProg?.unansweredCount).toBeUndefined();
+
+    // Kiểm tra kết quả thực tế qua getQuestionsNeedingReview() mà ReviewQueueView sử dụng
     const progressRows = await db.progress.toArray();
+    expect(progressRows).toHaveLength(30);
     const progressMap = new Map(progressRows.map(p => [p.questionId, p]));
-    expect(
-      getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, false).map(q => q.id)
-    ).toEqual([wrongNormalId]);
+    const reviewIds = getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, false).map(q => q.id);
 
-    // Chỉ khi bật includeUnseenCritical = true thì câu điểm liệt bỏ trống mới xuất hiện (như câu chưa từng làm)
-    const reviewWithUnseenCrit = getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, true).map(q => q.id);
-    expect(reviewWithUnseenCrit).toContain(critId);
-    expect(reviewWithUnseenCrit).not.toContain(blankNormalId);
+    expect(reviewIds).toHaveLength(3);
+    expect(reviewIds).toEqual(expect.arrayContaining([critId, blankNormalId, wrongNormalId]));
+    expect(reviewIds.every(id => qIds.includes(id))).toBe(true);
+    expect(reviewIds).not.toContain(correctNormalId);
   });
 
-  it('[characterization AUD-04] câu điểm liệt trả lời SAI khác câu bỏ trống: có ghi vào attempts/progress và ReviewQueue mặc định', async () => {
+  it('[AUD-04] câu bỏ trống đã có progress trước đó giữ nguyên lịch sử tích lũy, bookmark và chuyển về review', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10008);
+    const critId = qIds.find(id => Q_MAP.get(id)!.isCritical)!;
+    const blankMasteredId = qIds.find(id => !Q_MAP.get(id)!.isCritical)!;
+    const preProgress: UserProgressItem = {
+      ...createDefaultProgress(blankMasteredId),
+      attempts: 4,
+      correctCount: 3,
+      incorrectCount: 1,
+      consecutiveCorrect: 2,
+      consecutiveIncorrect: 0,
+      status: 'mastered',
+      isBookmarked: true,
+      firstAttemptAt: '2026-12-10T08:00:00.000Z',
+      lastAttemptAt: '2026-12-15T09:00:00.000Z',
+      lastCorrectAt: '2026-12-15T09:00:00.000Z'
+    };
+    // Đưa câu điểm liệt lên consecutiveCorrect=1 để khi trả lời đúng trong đề này sẽ lên 'mastered'
+    const preCritProgress: UserProgressItem = {
+      ...createDefaultProgress(critId),
+      attempts: 1,
+      correctCount: 1,
+      consecutiveCorrect: 1,
+      status: 'learning',
+      firstAttemptAt: '2026-12-10T08:00:00.000Z',
+      lastAttemptAt: '2026-12-15T09:00:00.000Z',
+      lastCorrectAt: '2026-12-15T09:00:00.000Z'
+    };
+    await db.progress.bulkPut([preProgress, preCritProgress]);
+
+    const answers: Record<string, number | undefined> = {};
+    for (const id of qIds) {
+      if (id === blankMasteredId) continue; // bỏ trống câu đã mastered
+      answers[id] = getCorrectOptionId(Q_MAP.get(id)!);
+    }
+
+    const completedAt = '2026-12-20T11:00:00.000Z';
+    const session = makeExamSession('exam-aud04-existing', qIds, answers);
+    await saveActiveSession(session);
+    const record = await submitExamAtomically({
+      activeSession: session,
+      profile: ACTIVE_PROFILE,
+      questions: ALL_QUESTIONS,
+      completedAt
+    });
+
+    expect(record.unansweredCount).toBe(1);
+    expect(record.score).toBe(29);
+    expect(record.passed).toBe(true);
+    expect(await db.attempts.count()).toBe(29);
+
+    const updated = await db.progress.get(blankMasteredId);
+    expect(updated).toEqual({
+      ...preProgress,
+      consecutiveCorrect: 0,
+      status: 'review',
+      unansweredCount: 1,
+      lastUnansweredAt: completedAt
+    });
+
+    const progressMap = new Map((await db.progress.toArray()).map(p => [p.questionId, p]));
+    expect(getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, false).map(q => q.id)).toEqual([blankMasteredId]);
+  });
+
+  it('[AUD-04] câu điểm liệt trả lời SAI vẫn ghi vào attempts/progress (incorrectCount=1) khác biệt rõ với câu bỏ trống', async () => {
     const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10003);
     const critId = qIds.find(id => Q_MAP.get(id)!.isCritical)!;
 
@@ -303,31 +396,63 @@ describe('submitExamAtomically()', () => {
 
     const critProgress = await db.progress.get(critId);
     expect(critProgress?.status).toBe('review');
+    expect(critProgress?.attempts).toBe(1);
     expect(critProgress?.incorrectCount).toBe(1);
+    expect(critProgress?.unansweredCount).toBeUndefined();
 
     const progressMap = new Map((await db.progress.toArray()).map(p => [p.questionId, p]));
     expect(getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, false).map(q => q.id)).toEqual([critId]);
   });
 
-  it('nộp bài khi bỏ trống toàn bộ 30 câu vẫn lưu examHistory và xóa activeSession (0 attempts, 0 progress)', async () => {
+  it('[AUD-04] nộp bài khi bỏ trống toàn bộ 30 câu: 0 attempts giả, 30 câu vào Review Queue và xóa activeSession', async () => {
     const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10005);
     const session = makeExamSession('exam-all-blank', qIds, {});
     await saveActiveSession(session);
 
+    const completedAt = '2026-12-20T10:20:00.000Z';
     const record = await submitExamAtomically({
       activeSession: session,
       profile: ACTIVE_PROFILE,
       questions: ALL_QUESTIONS,
-      completedAt: '2026-12-20T10:20:00.000Z'
+      completedAt
     });
 
     expect(record.unansweredCount).toBe(30);
+    expect(record.incorrectCount).toBe(0);
     expect(record.score).toBe(0);
+    expect(record.hasCriticalMistake).toBe(true);
     expect(record.passed).toBe(false);
     expect(await db.examHistory.count()).toBe(1);
     expect(await db.attempts.count()).toBe(0);
-    expect(await db.progress.count()).toBe(0);
+    expect(await db.progress.count()).toBe(30);
     expect(await db.activeSession.count()).toBe(0);
+
+    const progressMap = new Map((await db.progress.toArray()).map(p => [p.questionId, p]));
+    const reviewIds = getQuestionsNeedingReview(ALL_QUESTIONS, progressMap, false).map(q => q.id);
+    expect(reviewIds).toHaveLength(30);
+    expect(new Set(reviewIds)).toEqual(new Set(qIds));
+  });
+
+  it('[AUD-04] rollback toàn bộ transaction nếu cập nhật progress cho câu bỏ trống thất bại', async () => {
+    const qIds = generateExam(ACTIVE_PROFILE, ALL_QUESTIONS, 10009);
+    const session = makeExamSession('exam-aud04-blank-rollback', qIds, {});
+    await saveActiveSession(session);
+
+    vi.spyOn(db.progress, 'bulkPut').mockRejectedValueOnce(new Error('Simulated blank progress failure'));
+
+    await expect(
+      submitExamAtomically({
+        activeSession: session,
+        profile: ACTIVE_PROFILE,
+        questions: ALL_QUESTIONS,
+        completedAt: '2026-12-20T10:25:00.000Z'
+      })
+    ).rejects.toThrow('Simulated blank progress failure');
+
+    expect(await db.examHistory.count()).toBe(0);
+    expect(await db.attempts.count()).toBe(0);
+    expect(await db.progress.count()).toBe(0);
+    expect(await db.activeSession.get('exam-aud04-blank-rollback')).toBeDefined();
   });
 
   it('rollback toàn bộ examHistory, attempts, progress và giữ nguyên activeSession khi transaction thất bại', async () => {

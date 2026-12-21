@@ -4,6 +4,7 @@ import {
   DEFAULT_REVIEW_WEIGHTS,
   createDefaultProgress,
   updateProgressOnAnswer,
+  updateProgressOnUnanswered,
   getQuestionsNeedingReview,
   calculateReviewPriorityScore,
   calculateReadinessMetrics,
@@ -181,6 +182,60 @@ describe('createDefaultProgress() & updateProgressOnAnswer()', () => {
     expect(updated.lastAttemptAt).toBe('2026-12-20T12:00:00.000Z');
     expect(updated.lastCorrectAt).toBe('2026-12-20T12:00:00.000Z');
   });
+
+  it('updateProgressOnUnanswered() đưa vào review, không tăng attempts/incorrectCount và bảo toàn lịch sử cũ', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T14:00:00.000Z'));
+
+    const fresh = createDefaultProgress('q-blank-1');
+    const freshSnapshot = structuredClone(fresh);
+
+    const afterFirstBlank = updateProgressOnUnanswered(fresh);
+    expect(fresh).toEqual(freshSnapshot);
+    expect(afterFirstBlank).toEqual({
+      questionId: 'q-blank-1',
+      attempts: 0,
+      correctCount: 0,
+      incorrectCount: 0,
+      consecutiveCorrect: 0,
+      consecutiveIncorrect: 0,
+      status: 'review',
+      isBookmarked: false,
+      unansweredCount: 1,
+      lastUnansweredAt: '2026-12-20T14:00:00.000Z'
+    });
+
+    const t2 = '2026-12-20T15:00:00.000Z';
+    const afterSecondBlank = updateProgressOnUnanswered(afterFirstBlank, t2);
+    expect(afterSecondBlank.unansweredCount).toBe(2);
+    expect(afterSecondBlank.lastUnansweredAt).toBe(t2);
+    expect(afterSecondBlank.attempts).toBe(0);
+    expect(afterSecondBlank.incorrectCount).toBe(0);
+
+    // Câu đã mastered + bookmarked bị bỏ trống: reset consecutiveCorrect, chuyển review, giữ nguyên lịch sử
+    const mastered: UserProgressItem = {
+      ...createDefaultProgress('q-blank-2'),
+      attempts: 3,
+      correctCount: 3,
+      incorrectCount: 0,
+      consecutiveCorrect: 3,
+      consecutiveIncorrect: 0,
+      status: 'mastered',
+      isBookmarked: true,
+      firstAttemptAt: '2026-12-10T08:00:00.000Z',
+      lastAttemptAt: '2026-12-12T08:00:00.000Z',
+      lastCorrectAt: '2026-12-12T08:00:00.000Z'
+    };
+    const t3 = '2026-12-20T16:00:00.000Z';
+    const masteredBlank = updateProgressOnUnanswered(mastered, t3);
+    expect(masteredBlank).toEqual({
+      ...mastered,
+      consecutiveCorrect: 0,
+      status: 'review',
+      unansweredCount: 1,
+      lastUnansweredAt: t3
+    });
+  });
 });
 
 describe('getQuestionsNeedingReview()', () => {
@@ -251,6 +306,18 @@ describe('getQuestionsNeedingReview()', () => {
     expect(getQuestionsNeedingReview([qUnseenNormal, qUnseenCrit], map, false)).toEqual([]);
     expect(getQuestionsNeedingReview([qUnseenNormal, qUnseenCrit], map, true).map(q => q.id)).toEqual(['q-unseen-c']);
   });
+
+  it('bao gồm câu thường và câu điểm liệt bỏ trống (attempts = 0, unansweredCount > 0) trong Review Queue mặc định', () => {
+    const map = new Map<string, UserProgressItem>([
+      ['q-unseen-n', { ...createDefaultProgress('q-unseen-n'), status: 'review', unansweredCount: 1, lastUnansweredAt: '2026-12-20T10:00:00.000Z' }],
+      ['q-unseen-c', { ...createDefaultProgress('q-unseen-c'), status: 'review', unansweredCount: 1, lastUnansweredAt: '2026-12-20T10:00:00.000Z' }]
+    ]);
+
+    expect(getQuestionsNeedingReview([qUnseenNormal, qUnseenCrit], map, false).map(q => q.id)).toEqual([
+      'q-unseen-n',
+      'q-unseen-c'
+    ]);
+  });
 });
 
 describe('calculateReviewPriorityScore()', () => {
@@ -317,6 +384,50 @@ describe('calculateReviewPriorityScore()', () => {
       { ...DEFAULT_REVIEW_WEIGHTS, unseen: 5 }
     );
     expect(score).toBe(5);
+  });
+
+  it('tính điểm ưu tiên trung thực cho câu bỏ trống (không gán phạt accuracy 0% sai thực tế) và xét mốc mới nhất giữa lastAttemptAt/lastUnansweredAt', () => {
+    const normalBlank: UserProgressItem = {
+      ...createDefaultProgress('q-n'),
+      status: 'review',
+      unansweredCount: 1,
+      lastUnansweredAt: '2026-12-19T12:00:00.000Z' // 1 ngày trước -> +0 recency
+    };
+    // Chỉ inReview(70), không cộng veryLowAccuracy(50)
+    expect(calculateReviewPriorityScore(makeQuestion('q-n'), normalBlank, now)).toBe(70);
+
+    const criticalBlankOld: UserProgressItem = {
+      ...createDefaultProgress('q-c'),
+      status: 'review',
+      unansweredCount: 1,
+      lastUnansweredAt: '2026-12-10T12:00:00.000Z' // 10 ngày trước -> +20 recency
+    };
+    // critical(100) + inReview(70) + >7days(20) = 190
+    expect(calculateReviewPriorityScore(makeQuestion('q-c', { isCritical: true }), criticalBlankOld, now)).toBe(190);
+
+    // lastUnansweredAt mới hơn lastAttemptAt (1 ngày vs 10 ngày) -> không cộng +20
+    const answeredThenBlank: UserProgressItem = {
+      ...createDefaultProgress('q-n'),
+      attempts: 2,
+      correctCount: 2,
+      status: 'review',
+      unansweredCount: 1,
+      lastAttemptAt: '2026-12-10T12:00:00.000Z',
+      lastUnansweredAt: '2026-12-19T12:00:00.000Z'
+    };
+    expect(calculateReviewPriorityScore(makeQuestion('q-n'), answeredThenBlank, now)).toBe(70);
+
+    // lastAttemptAt mới hơn lastUnansweredAt (1 ngày vs 10 ngày) -> lấy lastAttemptAt (không cộng +20)
+    const blankThenAnswered: UserProgressItem = {
+      ...createDefaultProgress('q-n'),
+      attempts: 2,
+      correctCount: 2,
+      status: 'review',
+      unansweredCount: 1,
+      lastUnansweredAt: '2026-12-10T12:00:00.000Z',
+      lastAttemptAt: '2026-12-19T12:00:00.000Z'
+    };
+    expect(calculateReviewPriorityScore(makeQuestion('q-n'), blankThenAnswered, now)).toBe(70);
   });
 });
 

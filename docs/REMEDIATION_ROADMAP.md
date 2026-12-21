@@ -10,7 +10,7 @@
 | Mức ưu tiên | Mục tiêu trọng tâm | Danh sách Findings |
 |---|---|---|
 | **P0 — Critical** | Ngăn crash trắng trang khi offline, an toàn cập nhật SW giữa bài thi, xử lý sai lệch tuyên bố độ phủ 18 Đề Mẫu | `AUD-01`, `AUD-02`, `AUD-03` *(đã hoàn tất — Phase A)* |
-| **P1 — High** | Sửa lỗi nghiệp vụ & lưu trữ (câu bỏ trống, `activeSession`, Cram resume, `ExamView` timer), siết bảo mật `importBackup`, sửa visual bug & WCAG 2.2 AA, hoàn thiện phần test/CI còn lại, thêm URL Routing | `AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08`, `AUD-09`, `AUD-10`, `AUD-11`, `AUD-12`, `AUD-13` *(partially resolved — Batch 1–2B2)* |
+| **P1 — High** | Sửa lỗi nghiệp vụ & lưu trữ (câu bỏ trống, `activeSession`, Cram resume, `ExamView` timer), siết bảo mật `importBackup`, sửa visual bug & WCAG 2.2 AA, hoàn thiện phần test/CI còn lại, thêm URL Routing | `AUD-04` *(đã hoàn tất — Phase B)*, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08`, `AUD-09`, `AUD-10`, `AUD-11`, `AUD-12`, `AUD-13` *(partially resolved — Batch 1–2B2)* |
 | **P2 — Medium** | Tái cấu trúc chia tách `AppContext` & gỡ trùng lặp `ExamView`/`CramExamStage`, nâng cấp CSP & Vercel headers, chuẩn hóa Design System & UI copy | `AUD-14`, `AUD-15`, `AUD-16` |
 | **P3 — Low** | Bổ sung SEO (OG/Twitter/robots/sitemap), tách icon maskable trong manifest, đồng bộ `package.json` version & tài liệu `SPEC.md` | `AUD-17` |
 
@@ -65,6 +65,20 @@
 ---
 
 ### Phase B — Tính toàn vẹn Dữ liệu, Logic Nghiệp vụ & Bảo mật Backup (P1)
+
+> **Trạng thái Phase B**: **In Progress (2026-12-21).** `AUD-04` đã **Completed (PASS)**.
+
+#### Tiến độ trong Phase B
+
+| Finding | Nội dung | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| **AUD-04 (P1)** | Đưa câu hỏi bỏ trống (thường & điểm liệt) vào Review Queue mà không tạo `AttemptRecord` giả, bảo toàn Dexie schema v3 & semantics chấm thi | **Completed (PASS)** | `docs/PHASE_B_AUD_04_REPORT.md` |
+| **AUD-05 (P1)** | `saveActiveSession` nguyên tử, xử lý `QuotaExceededError`/lỗi `initDb()`, submit idempotency | Pending | — |
+| **AUD-06 (P1)** | Sửa timer `ExamView` tránh reset `setInterval` | Pending | — |
+| **AUD-07 (P1)** | Sửa `CramDrillStage` resume `critical-repair`, sync `isPaused` ref ở `CramExamStage`, tôn trọng `profile.criticalMistakeFails` | Pending | — |
+| **AUD-08 (P1)** | Tách `backupService.ts` strict validator + kiểm tra `file.size <= 5 MB` trước khi đọc | Pending | — |
+
+- **Kết quả xác minh mới nhất (sau `AUD-04`)**: Vitest **12/12 files, 134/134 tests PASS**; `src/services/`: **100% Stmts/Funcs/Lines (`891/891`, `35/35`), 97.17% Branches (`310/319`)** (`attemptService.ts` & `learningEngine.ts`: **100%** cả 4 chỉ số); ESLint **0 errors, 8 warnings**; Build **PASS (`5.38s`)**; Python invariants **10/10**; Golden fixtures **6/6**.
 - **Scope**: Sửa triệt để `AUD-04`, `AUD-05`, `AUD-06` (timer fix nhanh), `AUD-07`, `AUD-08`.
 - **Files / Modules affected**:
   - `src/services/attemptService.ts`, `src/services/examEngine.ts`, `src/services/backupService.ts` (mới)
@@ -72,7 +86,7 @@
   - `src/components/ExamView.tsx`, `src/features/cram/Cram120Container.tsx`, `src/features/cram/stages/CramDrillStage.tsx`, `src/features/cram/stages/CramExamStage.tsx`
 - **Implementation Strategy**:
   1. Tách `exportBackup`/`importBackup` ra `src/services/backupService.ts` với strict schema validator + whitelist thuộc tính + atomic Dexie transaction; kiểm tra `file.size` trước khi `readAsText` tại `SettingsView`.
-  2. Cập nhật `submitExamAtomically` ghi nhận câu bỏ trống vào `db.progress` (`status: 'review'`).
+  2. ~~Cập nhật `submitExamAtomically` ghi nhận câu bỏ trống vào `db.progress` (`status: 'review'`).~~ *(Đã hoàn tất trong `AUD-04` với `unansweredCount?`/`lastUnansweredAt?`, không tạo `AttemptRecord` giả.)*
   3. Đảm bảo `saveActiveSession` xóa session cũ trong cùng transaction, bắt lỗi `QuotaExceededError` & lỗi `initDb()` có thông báo toast.
   4. Sửa `CramDrillStage` khởi tạo từ `criticalRepairRemainingIds`, sửa `CramExamStage` sync `isPaused` vào ref, sửa `ExamView` timer dùng ref cho `submitExam`, sửa `evaluateExam` tôn trọng `profile.criticalMistakeFails`.
   5. **ESLint warnings gắn kèm khi refactor lifecycle/hooks (6/8 warnings — không tạo task riêng chỉ để xóa warning)**:
@@ -84,7 +98,7 @@
      - `CramExamStage.tsx:277` (`react-hooks/exhaustive-deps`: `handleSelectOption`, `handleToggleFlag`, `navigateToQuestion`)
 - **Dependencies**: Nền tảng Vitest + `fake-indexeddb` (Batch 1–2B2) + hoàn tất Phase A P0.
 - **Risk Assessment**: Thấp — mọi thay đổi đều có unit test bao phủ trực tiếp và giữ nguyên schema Dexie v3.
-- **Regression Tests**: Unit test cho câu điểm liệt bỏ trống → xuất hiện trong `ReviewQueueView`; test tạo 2 đề liên tiếp + reload; test fuzzing 10 mẫu JSON backup độc hại/hỏng; test resume `critical-repair` sau reload.
+- **Regression Tests**: Unit test cho câu điểm liệt bỏ trống → xuất hiện trong `ReviewQueueView` *(đã có trong `AUD-04`)*; test tạo 2 đề liên tiếp + reload; test fuzzing 10 mẫu JSON backup độc hại/hỏng; test resume `critical-repair` sau reload.
 - **Acceptance Criteria**:
   - 0 trường hợp mất dữ liệu hoặc crash khi import JSON lỗi/file >5 MB.
   - `setInterval` trong `ExamView` chỉ khởi tạo 1 lần/phiên thi dù click 30 câu liên tiếp.
@@ -182,9 +196,9 @@
 
 ## 4. Next IDE Task Đề xuất Thực hiện Ngay
 
-Phase A (`Batch 1 → 2B3` + P0 `AUD-01`, `AUD-02`, `AUD-03`) đã hoàn tất ở phạm vi mã nguồn và kiểm thử cục bộ. Bước tiếp theo chuyển sang **Phase B — Tính toàn vẹn Dữ liệu, Logic Nghiệp vụ & Bảo mật Backup (P1)**:
+Phase A (`Batch 1 → 2B3` + P0 `AUD-01`, `AUD-02`, `AUD-03`) và `Phase B / AUD-04` đã hoàn tất ở phạm vi mã nguồn và kiểm thử cục bộ. Bước tiếp theo tiếp tục **Phase B — Tính toàn vẹn Dữ liệu, Logic Nghiệp vụ & Bảo mật Backup (P1)**:
 
-1. **`AUD-04` & `AUD-05`**: Đưa câu bỏ trống trong bài thi vào hàng đợi ôn sai (`attemptService.ts`) và đảm bảo `saveActiveSession` nguyên tử + bắt lỗi ghi IndexedDB.
+1. **`AUD-05`**: Đảm bảo `saveActiveSession` nguyên tử (xóa session cũ), bắt lỗi `QuotaExceededError` / lỗi `initDb()` và xử lý submit idempotency.
 2. **`AUD-06` & `AUD-07`**: Sửa timer `ExamView` tránh reset `setInterval`, sửa `CramDrillStage` resume `critical-repair`, sync `isPaused` ref ở `CramExamStage`, và tôn trọng `profile.criticalMistakeFails`.
 3. **`AUD-08`**: Tách `src/services/backupService.ts` với strict schema validator + giới hạn `file.size <= 5 MB` trước khi đọc file tại `SettingsView.tsx`.
 

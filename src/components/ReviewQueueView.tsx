@@ -211,7 +211,11 @@ export const ReviewQueueView: React.FC = () => {
                     Ưu tiên: {score}
                   </div>
                   <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums mt-0.5">
-                    {progress && progress.attempts > 0 ? `${progress.correctCount}/${progress.attempts} đúng` : 'Chưa làm'}
+                    {progress && progress.attempts > 0
+                      ? `${progress.correctCount}/${progress.attempts} đúng`
+                      : (progress?.unansweredCount ?? 0) > 0
+                        ? 'Bỏ trống'
+                        : 'Chưa làm'}
                   </div>
                 </div>
               </button>

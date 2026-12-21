@@ -247,6 +247,23 @@ describe('pauseCramSession() & resumeCramSession()', () => {
     expect(resumeCramSession(pausedCompleted)).toBe(pausedCompleted);
   });
 
+  it('[characterization] pause session không có activeCramExam giữ activeCramExam là undefined và không mutate input', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-20T10:00:00.000Z'));
+
+    const session = startCramSession(makeProfile(), makeQuestionBank(), new Map(), [], 2);
+    expect(session.activeCramExam).toBeUndefined();
+    const snapshot = structuredClone(session);
+
+    vi.setSystemTime(new Date('2026-12-20T10:05:00.000Z'));
+    const paused = pauseCramSession(session);
+
+    expect(session).toEqual(snapshot);
+    expect(paused.isPaused).toBe(true);
+    expect(paused.pausedAt).toBe('2026-12-20T10:05:00.000Z');
+    expect(paused.activeCramExam).toBeUndefined();
+  });
+
   it('dùng pausedDurationSeconds của session khi activeCramExam không có pausedAt riêng', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-20T10:00:00.000Z'));

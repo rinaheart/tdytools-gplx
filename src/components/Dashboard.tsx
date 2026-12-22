@@ -382,8 +382,8 @@ export const Dashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 flex-shrink-0">
-                    <div className="text-right hidden sm:block">
+                  <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+                    <div className="text-right shrink-0">
                       <span className="text-xs font-bold font-mono tabular-nums text-slate-800 dark:text-slate-200">
                         {percent}%
                       </span>

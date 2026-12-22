@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { FixedExamsView } from './FixedExamsView';
 import { getFixedExamNumber, isStandardRandomExam } from '../services/examEngine';
 import { analyzeFixedExamCoverage } from '../utils/fixedExamCoverage';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import {
   Award,
   CheckCircle2,
@@ -18,6 +19,8 @@ import {
 
 export const ExamRoomView: React.FC = () => {
   const { examHistory, profile, questions, startRandomExam, viewExamResult } = useApp();
+
+  const isDesktop = useMediaQuery('(min-width: 768px)', true);
 
   // Trên mobile: Quản lý chọn mode: 'hub' (màn hình chọn), 'sample' (18 đề mẫu), 'random' (đề ngẫu nhiên)
   const [mobileSelection, setMobileSelection] = useState<'hub' | 'sample' | 'random'>('hub');
@@ -38,23 +41,24 @@ export const ExamRoomView: React.FC = () => {
     examHistory.map(e => getFixedExamNumber(e)).filter((n): n is number => n !== null)
   ).size;
 
+  const showMobileSample = !isDesktop && mobileSelection === 'sample';
+  const showMobileHub = !isDesktop && mobileSelection === 'hub';
+  const showRandomRoom = isDesktop || mobileSelection === 'random';
+
   return (
     <div className="max-w-5xl mx-auto space-y-5 sm:space-y-6 pb-24 animate-fade-in">
       {/* ─────────────────────────────────────────────────────────────
           1. TRÊN MOBILE: NẾU ĐANG CHỌN XEM "18 ĐỀ MẪU"
       ───────────────────────────────────────────────────────────── */}
-      <div className="md:hidden">
-        {mobileSelection === 'sample' && (
-          <FixedExamsView onBack={() => setMobileSelection('hub')} />
-        )}
-      </div>
+      {showMobileSample && (
+        <FixedExamsView onBack={() => setMobileSelection('hub')} />
+      )}
 
       {/* ─────────────────────────────────────────────────────────────
           2. TRÊN MOBILE: MÀN HÌNH CHỌN CHẾ ĐỘ THI (SELECTOR HUB)
       ───────────────────────────────────────────────────────────── */}
-      <div className="md:hidden">
-        {mobileSelection === 'hub' && (
-          <div className="space-y-5 animate-fade-in">
+      {showMobileHub && (
+        <div className="space-y-5 animate-fade-in">
             {/* Mobile Header Banner */}
             <div className="bg-slate-900 dark:bg-[#121826] rounded-3xl p-5 text-white border border-slate-800 shadow-sm relative overflow-hidden">
               <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white/10 text-slate-200 border border-white/10 mb-2">
@@ -131,26 +135,28 @@ export const ExamRoomView: React.FC = () => {
                 </div>
               </button>
             </div>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* ─────────────────────────────────────────────────────────────
           3. NỘI DUNG "ĐỀ NGẪU NHIÊN & LỊCH SỬ THI"
           (Hiển thị trên Desktop luôn luôn; Trên Mobile hiển thị khi mobileSelection === 'random')
       ───────────────────────────────────────────────────────────── */}
-      <div className={`${mobileSelection === 'random' ? 'block' : 'hidden md:block'} space-y-5 sm:space-y-6 animate-fade-in`}>
-        {/* Nút quay lại dành cho mobile */}
-        <div className="md:hidden">
-          <button
-            type="button"
-            onClick={() => setMobileSelection('hub')}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 bg-white dark:bg-[#121826] border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 rounded-xl shadow-sm transition active:scale-95 touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
-            <span>Quay lại chọn chế độ thi</span>
-          </button>
-        </div>
+      {showRandomRoom && (
+        <div className="space-y-5 sm:space-y-6 animate-fade-in">
+          {/* Nút quay lại dành cho mobile */}
+          {!isDesktop && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setMobileSelection('hub')}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 bg-white dark:bg-[#121826] border border-slate-200/80 dark:border-slate-800 px-3 py-1.5 rounded-xl shadow-sm transition active:scale-95 touch-target focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                <span>Quay lại chọn chế độ thi</span>
+              </button>
+            </div>
+          )}
 
         {/* Banner Desktop & Mobile */}
         <div className="bg-slate-900 dark:bg-[#121826] rounded-3xl p-5 sm:p-7 text-white border border-slate-800 shadow-sm relative overflow-hidden">
@@ -288,14 +294,14 @@ export const ExamRoomView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => viewExamResult(record)}
-                        className="flex-1 min-h-[40px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 py-2 rounded-xl text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="flex-1 min-h-[44px] bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 py-2.5 rounded-xl text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         Xem lại bài làm
                       </button>
                       <button
                         type="button"
                         onClick={startRandomExam}
-                        className="min-h-[40px] px-3.5 py-2 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 rounded-xl text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-500/20 transition active:scale-95 flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="min-h-[44px] px-3.5 py-2.5 bg-blue-50 dark:bg-blue-500/10 text-blue-700 dark:text-blue-300 rounded-xl text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-500/20 transition active:scale-95 flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Thi đề khác</span>
@@ -320,6 +326,7 @@ export const ExamRoomView: React.FC = () => {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

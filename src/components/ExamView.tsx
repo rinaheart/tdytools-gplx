@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { QuestionCard } from './QuestionCard';
+import { AccessibleDialog } from './ui/AccessibleDialog';
+import { ExamSheetFilterTabs, type ExamSheetFilter } from './ui/ExamSheetFilterTabs';
 import { EXAM_MODE_POLICY } from '../types/quiz';
 import {
   formatUnansweredPreview,
@@ -14,21 +16,35 @@ import {
   type ExamTimerController
 } from '../utils/examTimer';
 import {
+  EXAM_TIMER_MILESTONES,
+  createTimerMilestoneTracker
+} from '../utils/examLiveAnnouncement';
+import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Clock,
   Flag,
   Grid,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Send,
   X
 } from 'lucide-react';
 
-type SheetFilter = 'all' | 'unanswered' | 'flagged';
+type SheetFilter = ExamSheetFilter;
 
-export const ExamView: React.FC = () => {
+interface ExamViewProps {
+  isDesktopSidebarVisible?: boolean;
+  onToggleDesktopSidebar?: () => void;
+}
+
+export const ExamView: React.FC<ExamViewProps> = ({
+  isDesktopSidebarVisible = false,
+  onToggleDesktopSidebar
+}) => {
   const {
     activeSession,
     questions,
@@ -70,6 +86,9 @@ export const ExamView: React.FC = () => {
   }, [submitExam]);
 
   const timerControllerRef = useRef<ExamTimerController | null>(null);
+  const milestoneTrackerRef = useRef(createTimerMilestoneTracker(EXAM_TIMER_MILESTONES));
+  const [politeTimerMessage, setPoliteTimerMessage] = useState<string>('');
+  const [assertiveTimerMessage, setAssertiveTimerMessage] = useState<string>('');
 
   // Trạng thái Tự động chuyển câu (lưu localStorage) - khai báo trước early return theo Rules of Hooks
   const [autoAdvance, setAutoAdvance] = useState<boolean>(() => {
@@ -113,21 +132,11 @@ export const ExamView: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!showSheetDrawer && !showSubmitModal) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowSheetDrawer(false);
-        setShowSubmitModal(false);
-      }
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [showSheetDrawer, showSubmitModal]);
-
-  useEffect(() => {
     setCurrentIndex(0);
     setShowSubmitModal(false);
     setShowSheetDrawer(false);
+    setPoliteTimerMessage('');
+    setAssertiveTimerMessage('');
   }, [sessionId]);
 
   useEffect(() => {
@@ -136,12 +145,25 @@ export const ExamView: React.FC = () => {
       return;
     }
 
+    const initialLeft = computeRemainingSeconds(startedAtMs, allocatedSec);
+    milestoneTrackerRef.current.reset(initialLeft);
+
     const controller = createExamTimerController({
       sessionId,
       startedAtMs,
       allocatedSec,
       getSubmitExam: () => submitExamRef.current,
-      onTick: setRemainingSeconds
+      onTick: nextRemaining => {
+        setRemainingSeconds(nextRemaining);
+        const announcement = milestoneTrackerRef.current.evaluate(nextRemaining);
+        if (announcement) {
+          if (announcement.politeness === 'assertive') {
+            setAssertiveTimerMessage(announcement.message);
+          } else {
+            setPoliteTimerMessage(announcement.message);
+          }
+        }
+      }
     });
 
     timerControllerRef.current = controller;
@@ -212,6 +234,7 @@ export const ExamView: React.FC = () => {
   if (!activeSession || examQuestions.length === 0) {
     return (
       <div className="max-w-md mx-auto my-16 p-8 bg-white dark:bg-[#121826] rounded-2xl border border-slate-200/80 dark:border-slate-800 text-center space-y-4 shadow-sm">
+        <h1 className="text-lg font-bold text-slate-900 dark:text-white">Phòng thi thử</h1>
         <p className="text-base text-slate-600 dark:text-slate-400 font-medium">Không có bài thi nào đang diễn ra.</p>
         <button
           type="button"
@@ -252,36 +275,13 @@ export const ExamView: React.FC = () => {
 
   const renderSheetContent = (closeOnSelect: boolean) => (
     <div className="space-y-3.5">
-      <div
-        role="group"
-        aria-label="Lọc danh sách câu hỏi"
-        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80"
-      >
-        {(
-          [
-            { id: 'all', label: `Tất cả (${examQuestions.length})` },
-            { id: 'unanswered', label: `Chưa làm (${unansweredCount})` },
-            { id: 'flagged', label: `Đánh dấu (${flaggedCount})` }
-          ] as const
-        ).map(tab => {
-          const active = sheetFilter === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setSheetFilter(tab.id)}
-              className={`min-h-[36px] px-1.5 py-1.5 rounded-lg text-[11px] font-bold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                active
-                  ? 'bg-white dark:bg-[#121826] text-blue-700 dark:text-blue-300 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      <ExamSheetFilterTabs
+        value={sheetFilter}
+        onChange={setSheetFilter}
+        totalCount={examQuestions.length}
+        unansweredCount={unansweredCount}
+        flaggedCount={flaggedCount}
+      />
 
       {filteredSheetItems.length > 0 ? (
         <div className="grid grid-cols-6 sm:grid-cols-10 lg:grid-cols-5 gap-2">
@@ -331,14 +331,44 @@ export const ExamView: React.FC = () => {
 
   return (
     <div className="max-w-5xl mx-auto space-y-4 sm:space-y-5 pb-12 animate-fade-in">
+      {/* Screen-reader milestone announcements (chỉ phát ở mốc 5 phút / 1 phút / hết giờ, không spam mỗi giây) */}
+      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {politeTimerMessage}
+      </div>
+      <div role="alert" aria-live="assertive" aria-atomic="true" className="sr-only">
+        {assertiveTimerMessage}
+      </div>
+
       {/* 1. Exam Header Bar */}
       <div className="sticky top-2 sm:top-3 z-30 bg-white/95 dark:bg-[#121826]/95 backdrop-blur p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          {onToggleDesktopSidebar && (
+            <button
+              type="button"
+              onClick={onToggleDesktopSidebar}
+              aria-expanded={isDesktopSidebarVisible}
+              aria-label={isDesktopSidebarVisible ? 'Thu gọn thanh điều hướng (Chế độ tập trung)' : 'Hiện thanh điều hướng bên trái'}
+              title={isDesktopSidebarVisible ? 'Ẩn thanh điều hướng để tập trung làm bài' : 'Hiện thanh điều hướng bên trái'}
+              className={`hidden md:inline-flex items-center justify-center gap-1.5 min-h-[44px] px-2.5 rounded-xl border text-xs font-bold shrink-0 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                isDesktopSidebarVisible
+                  ? 'border-blue-300 dark:border-blue-500/40 bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300'
+                  : 'border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              {isDesktopSidebarVisible ? (
+                <PanelLeftClose className="w-4 h-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
+              <span className="hidden xl:inline">{isDesktopSidebarVisible ? 'Tập trung' : 'Hiện menu'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setView('dashboard')}
             title="Lưu tiến độ và quay về Tổng quan"
-            className="inline-flex items-center justify-center gap-1 min-h-[40px] min-w-[40px] px-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold shrink-0 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="inline-flex items-center justify-center gap-1 min-h-[44px] min-w-[44px] px-3 rounded-xl border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold shrink-0 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span className="sm:hidden">Thoát</span>
@@ -423,41 +453,36 @@ export const ExamView: React.FC = () => {
       </div>
 
       {/* 2. Question Sheet Drawer Modal (Mobile & Tablet) */}
-      {showSheetDrawer && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Phiếu làm bài 30 câu"
-          onClick={() => setShowSheetDrawer(false)}
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            className="w-full sm:max-w-xl bg-white dark:bg-[#121826] rounded-t-2xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-2xl space-y-4 max-h-[82vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <h2 className="font-bold text-base text-slate-900 dark:text-white">
-                  Phiếu làm bài (30 câu)
-                </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
-                  Đã làm: {answeredCount}/30 • Chưa làm: {unansweredCount}
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="Đóng phiếu làm bài"
-                onClick={() => setShowSheetDrawer(false)}
-                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <X className="w-5 h-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            {renderSheetContent(true)}
+      <AccessibleDialog
+        open={showSheetDrawer}
+        onClose={() => setShowSheetDrawer(false)}
+        ariaLabelledBy="exam-sheet-drawer-title"
+        ariaDescribedBy="exam-sheet-drawer-desc"
+        backdropClassName="bg-slate-950/60 backdrop-blur-sm"
+        overlayClassName="flex items-end sm:items-center justify-center p-0 sm:p-4"
+        panelClassName="w-full sm:max-w-xl bg-white dark:bg-[#121826] rounded-t-2xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-2xl space-y-4 max-h-[82vh] overflow-y-auto"
+      >
+        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h2 id="exam-sheet-drawer-title" className="font-bold text-base text-slate-900 dark:text-white">
+              Phiếu làm bài (30 câu)
+            </h2>
+            <p id="exam-sheet-drawer-desc" className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+              Đã làm: {answeredCount}/30 • Chưa làm: {unansweredCount}
+            </p>
           </div>
+          <button
+            type="button"
+            aria-label="Đóng phiếu làm bài"
+            onClick={() => setShowSheetDrawer(false)}
+            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
         </div>
-      )}
+
+        {renderSheetContent(true)}
+      </AccessibleDialog>
 
       {/* 2.5. Tool bar: Gợi ý phím tắt & Toggle tự động chuyển câu */}
       <div className="flex items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-400 px-1">
@@ -478,7 +503,7 @@ export const ExamView: React.FC = () => {
           role="switch"
           aria-checked={autoAdvance}
           onClick={toggleAutoAdvance}
-          className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ml-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+          className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ml-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
             autoAdvance
               ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:border-blue-500/30'
               : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
@@ -563,79 +588,74 @@ export const ExamView: React.FC = () => {
       </div>
 
       {/* 4. Submit Confirmation Modal */}
-      {showSubmitModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Xác nhận nộp bài thi"
-          onClick={() => setShowSubmitModal(false)}
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            className="max-w-md w-full bg-white dark:bg-[#121826] p-6 rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-800 space-y-5"
-          >
-            <h2 className="text-xl font-black text-slate-900 dark:text-white">
-              Xác nhận nộp bài thi?
-            </h2>
+      <AccessibleDialog
+        open={showSubmitModal}
+        onClose={() => setShowSubmitModal(false)}
+        ariaLabelledBy="exam-submit-modal-title"
+        ariaDescribedBy="exam-submit-modal-summary"
+        backdropClassName="bg-slate-950/70 backdrop-blur-sm"
+        overlayClassName="flex items-center justify-center p-4"
+        panelClassName="max-w-md w-full bg-white dark:bg-[#121826] p-6 rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-800 space-y-5"
+      >
+        <h2 id="exam-submit-modal-title" className="text-xl font-black text-slate-900 dark:text-white">
+          Xác nhận nộp bài thi?
+        </h2>
 
-            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl space-y-2 text-sm">
-              <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                <span>Số câu đã trả lời:</span>
-                <strong className="text-blue-700 dark:text-blue-400 font-mono tabular-nums">{answeredCount} / 30 câu</strong>
-              </div>
-              {unansweredCount > 0 && (
-                <div className="flex justify-between text-rose-700 dark:text-rose-400 font-medium">
-                  <span>Số câu chưa trả lời:</span>
-                  <strong className="font-mono tabular-nums">{unansweredCount} câu</strong>
-                </div>
-              )}
-              {flaggedCount > 0 && (
-                <div className="flex justify-between text-amber-800 dark:text-amber-300 font-medium">
-                  <span>Số câu đang gắn cờ xem lại:</span>
-                  <strong className="font-mono tabular-nums">{flaggedCount} câu</strong>
-                </div>
-              )}
-              <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                <span>Thời gian còn lại:</span>
-                <strong className="font-mono tabular-nums">{formattedTime}</strong>
-              </div>
+        <div id="exam-submit-modal-summary" className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl space-y-2 text-sm">
+          <div className="flex justify-between text-slate-600 dark:text-slate-300">
+            <span>Số câu đã trả lời:</span>
+            <strong className="text-blue-700 dark:text-blue-400 font-mono tabular-nums">{answeredCount} / 30 câu</strong>
+          </div>
+          {unansweredCount > 0 && (
+            <div className="flex justify-between text-rose-700 dark:text-rose-400 font-medium">
+              <span>Số câu chưa trả lời:</span>
+              <strong className="font-mono tabular-nums">{unansweredCount} câu</strong>
             </div>
-
-            {unansweredCount > 0 && (
-              <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/50 p-3 rounded-xl leading-relaxed">
-                Chưa trả lời ({unansweredCount} câu): <strong>{unansweredPreviewText}</strong>. Các câu bỏ trống sẽ tính là sai.
-              </p>
-            )}
-
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowSubmitModal(false)}
-                className="min-h-[40px] px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
-              >
-                Tiếp tục làm bài
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  setShowSubmitModal(false);
-                  const controller = timerControllerRef.current;
-                  controller?.setManualSubmitInFlight(true);
-                  try {
-                    await submitExam();
-                  } finally {
-                    controller?.setManualSubmitInFlight(false);
-                  }
-                }}
-                className="min-h-[40px] px-5 py-2.5 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                Nộp bài ngay
-              </button>
+          )}
+          {flaggedCount > 0 && (
+            <div className="flex justify-between text-amber-800 dark:text-amber-300 font-medium">
+              <span>Số câu đang gắn cờ xem lại:</span>
+              <strong className="font-mono tabular-nums">{flaggedCount} câu</strong>
             </div>
+          )}
+          <div className="flex justify-between text-slate-600 dark:text-slate-300">
+            <span>Thời gian còn lại:</span>
+            <strong className="font-mono tabular-nums">{formattedTime}</strong>
           </div>
         </div>
-      )}
+
+        {unansweredCount > 0 && (
+          <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/50 p-3 rounded-xl leading-relaxed">
+            Chưa trả lời ({unansweredCount} câu): <strong>{unansweredPreviewText}</strong>. Các câu bỏ trống sẽ tính là sai.
+          </p>
+        )}
+
+        <div className="flex items-center justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => setShowSubmitModal(false)}
+            className="min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+          >
+            Tiếp tục làm bài
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              setShowSubmitModal(false);
+              const controller = timerControllerRef.current;
+              controller?.setManualSubmitInFlight(true);
+              try {
+                await submitExam();
+              } finally {
+                controller?.setManualSubmitInFlight(false);
+              }
+            }}
+            className="min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            Nộp bài ngay
+          </button>
+        </div>
+      </AccessibleDialog>
     </div>
   );
 };

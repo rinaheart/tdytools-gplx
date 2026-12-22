@@ -10,8 +10,8 @@
 | Mức ưu tiên | Mục tiêu trọng tâm | Danh sách Findings |
 |---|---|---|
 | **P0 — Critical** | Ngăn crash trắng trang khi offline, an toàn cập nhật SW giữa bài thi, xử lý sai lệch tuyên bố độ phủ 18 Đề Mẫu | `AUD-01`, `AUD-02`, `AUD-03` *(đã hoàn tất — Phase A)* |
-| **P1 — High** | Sửa lỗi nghiệp vụ & lưu trữ (câu bỏ trống, `activeSession`, Cram resume, `ExamView` timer), siết bảo mật `importBackup`, sửa visual bug & WCAG 2.2 AA, hoàn thiện phần test/CI còn lại, thêm URL Routing | `AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08` *(đã hoàn tất — Phase B)*, `AUD-09`, `AUD-10`, `AUD-11`, `AUD-12`, `AUD-13` *(partially resolved — Batch 1–2B2 & Phase B backup tests)* |
-| **P2 — Medium** | Tái cấu trúc chia tách `AppContext` & gỡ trùng lặp `ExamView`/`CramExamStage`, nâng cấp CSP & Vercel headers, chuẩn hóa Design System & UI copy | `AUD-14`, `AUD-15`, `AUD-16` |
+| **P1 — High** | Sửa lỗi nghiệp vụ & lưu trữ (câu bỏ trống, `activeSession`, Cram resume, `ExamView` timer), siết bảo mật `importBackup`, sửa visual bug & WCAG 2.2 AA, hoàn thiện phần test/CI còn lại, thêm URL Routing | `AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08` *(đã hoàn tất — Phase B)*, `AUD-10`, `AUD-11` *(đã hoàn tất — Phase C)*, `AUD-09`, `AUD-12`, `AUD-13` *(partially resolved — Batch 1–2B2, Phase B & Phase C tests)* |
+| **P2 — Medium** | Tái cấu trúc chia tách `AppContext` & gỡ trùng lặp `ExamView`/`CramExamStage`, nâng cấp CSP & Vercel headers, chuẩn hóa Design System & UI copy | `AUD-14`, `AUD-15`, `AUD-16` *(gom trọn vẹn về Phase F: `AUD-16A` copy/jargon + `AUD-16B` design tokens)* |
 | **P3 — Low** | Bổ sung SEO (OG/Twitter/robots/sitemap), tách icon maskable trong manifest, đồng bộ `package.json` version & tài liệu `SPEC.md` | `AUD-17` |
 
 ---
@@ -108,24 +108,26 @@
 ---
 
 ### Phase C — Accessibility (WCAG 2.2 AA), Mobile UX & Sửa lỗi Hiển thị (P1)
-- **Scope**: Sửa dứt điểm `AUD-10`, `AUD-11` và phần copy rõ ràng của `AUD-16`.
+
+> **Trạng thái Phase C**: **Completed (PASS — mã nguồn, kiểm thử & Browser QA cục bộ — 2026-12-21).** Toàn bộ 2 hạng mục **P1 (`AUD-10`, `AUD-11`)** đã đạt **PASS**. Báo cáo tổng kết: **`docs/PHASE_C_FINAL_REPORT.md`**.  
+> **Ghi chú phân loại lại `AUD-16`**: Phần copy/jargon (`AUD-16`, xếp hạng P2) trước đây bị tách không nhất quán giữa Phase C và Phase F; đã được **gom trọn vẹn về Phase F (P2)** và không triển khai trong Phase C.
+
+#### Tiến độ trong Phase C
+
+| Finding | Nội dung | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| **AUD-10 (P1)** | Primitive `<AccessibleDialog>` (native `<dialog>` + `dialogManager` focus trap, return focus, scroll lock, Esc close) cho 7/7 modal; hợp nhất đúng 1 `<h1>` tại `ExamRoomView.tsx`; ARIA live regions cho phản hồi đáp án, tìm kiếm, Cram pause/resume & mốc cảnh báo giờ thi (`5p`/`1p`/`hết giờ`) | **Completed (PASS)** | `docs/PHASE_C_AUD_10_REPORT.md` |
+| **AUD-11 (P1)** | Sửa tràn tab phiếu câu hỏi (`ExamSheetFilterTabs` dùng chung cho `ExamView` & `CramExamStage` + điều hướng phím mũi tên WAI-ARIA); Desktop Focus Mode ẩn/hiện Sidebar khi thi không mất trạng thái; chuẩn hóa 100% touch target chính `≥ 44×44px` trên mobile; hiển thị `%` chương trên mobile Dashboard; khôi phục `currentIndex` theo bộ lọc qua `practicePosition.ts` (`sessionStorage`, giữ nguyên Dexie schema v3) | **Completed (PASS)** | `docs/PHASE_C_AUD_11_REPORT.md` |
+| **Phase C Final** | Quality Gates tổng hợp, Browser QA (`1440×900`, `390×844`, `360×800`, Light & Dark mode), đề xuất phân loại lại `AUD-16` | **Completed (PASS)** | `docs/PHASE_C_FINAL_REPORT.md` |
+
+- **Kết quả xác minh cuối Phase C**: Vitest **18/18 files, 183/183 tests PASS** (`+15` tests: `8` `dialogManager`, `3` `examLiveAnnouncement`, `4` `practicePosition`); `src/services/`: **99.63% Stmts/Lines, 98.06% Branches, 100% Funcs**; ESLint **0 errors, 2 warnings**; TypeScript **0 errors**; Build **PASS (`5.61s`)**; Python invariants **10/10**; Golden fixtures **6/6**; Browser QA (`1440×900`, `390×844`, `360×800`, Light & Dark): **PASS** (`7/7` modal focus trap + return focus, `ExamRoomView` `h1 === 1`, `0` tab overflow, `0` horizontal overflow, `0` primary mobile targets `< 44×44px`, `0` console/page errors).
 - **Files / Modules affected**:
-  - `src/components/ui/AccessibleDialog.tsx` (mới)
-  - `src/components/ExamView.tsx`, `src/components/PracticeView.tsx`, `src/components/QuestionCard.tsx`, `src/components/ExamRoomView.tsx`, `src/components/Dashboard.tsx`, `src/components/Sidebar.tsx`
-  - `src/features/cram/Cram120Container.tsx`, `CramIntroModal.tsx`, `CramExamStage.tsx`
-- **Implementation Strategy**:
-  1. Tạo `<AccessibleDialog>` (focus trap, return focus, Esc close, scroll lock) và thay thế cả 6 modal hiện có.
-  2. Hợp nhất 1 thẻ `<h1>` duy nhất tại `ExamRoomView.tsx`.
-  3. Thêm `role="status" aria-live="polite"` cho khối đáp án ở `QuestionCard.tsx` và mốc cảnh báo `aria-live="assertive"` ở 5 phút / 1 phút / hết giờ.
-  4. Sửa tràn tab phiếu câu hỏi trên Desktop + bật Focus Mode ẩn/thu gọn Sidebar khi thi Desktop.
-  5. Nâng các nút tương tác chính trên mobile lên `≥ 44×44px`; hiển thị `%` hoàn thành chương trên mobile Dashboard; lưu `currentIndex` ôn tập theo bộ lọc để khôi phục khi quay lại.
-  6. Loại bỏ jargon kỹ thuật (`Blueprint`, `seeded RNG`, `Spaced Learning`, `B_2025_TRANSITION`) và đồng bộ nhãn (`Câu tiếp`, `Phiếu câu hỏi`, `Tự động chuyển câu`).
-- **Dependencies**: Phase A.
-- **Risk Assessment**: Thấp — chủ yếu cập nhật UI/A11y, không thay đổi logic chấm điểm.
-- **Regression Tests**: Playwright test trên `360×800`, `390×844`, `1440×900` (Light + Dark) kiểm tra: focus trap ở mọi modal, `h1Count === 1`, 0 tab overflow, touch target ≥ 44px, 0 horizontal scroll.
-- **Acceptance Criteria**:
-  - Nhấn `Tab` liên tục trong mọi modal không bao giờ thoát ra nền phía sau.
-  - 0 lỗi cắt chữ trên Desktop Exam Sheet; giữ được vị trí câu đang ôn sau khi chuyển tab/reload.
+  - Mới: `src/components/ui/AccessibleDialog.tsx`, `src/components/ui/ExamSheetFilterTabs.tsx`, `src/hooks/useMediaQuery.ts`, `src/utils/dialogManager.ts`, `src/utils/examLiveAnnouncement.ts`, `src/utils/practicePosition.ts` (+ 3 file unit test tương ứng)
+  - Cập nhật: `src/App.tsx`, `src/utils/quizUx.ts`, `src/components/Sidebar.tsx`, `src/components/Dashboard.tsx`, `src/components/ExamView.tsx`, `src/components/ExamRoomView.tsx`, `src/components/PracticeView.tsx`, `src/components/ReviewQueueView.tsx`, `src/components/QuestionCard.tsx`, `src/components/SearchView.tsx`, `src/features/cram/Cram120Container.tsx`, `src/features/cram/stages/CramIntroModal.tsx`, `src/features/cram/stages/CramExamStage.tsx`
+- **Acceptance Criteria (đã nghiệm thu PASS)**:
+  - Nhấn `Tab` / `Shift+Tab` trong cả 7 modal không thoát ra nền phía sau; `Escape` đóng & trả focus chính xác về trigger (`7/7`).
+  - `ExamRoomView` chỉ render đúng 1 `<h1>` trong DOM trên cả Desktop & Mobile.
+  - 0 lỗi cắt chữ trên Exam Question Sheet (`1440px`, `390px`, `360px`); Focus Mode Desktop giữ nguyên tiến độ thi; 100% touch target chính trên mobile `≥ 44×44px`; giữ được vị trí `currentIndex` ôn tập theo bộ lọc khi đổi filter/tab.
 
 ---
 
@@ -176,16 +178,18 @@
 
 ---
 
-### Phase F — Chuẩn hóa Design System, SEO & Hoàn thiện Vận hành (P2–P3)
-- **Scope**: Hoàn thiện `AUD-16` (design tokens màu/bo góc), `AUD-17` (SEO, manifest maskable, version sync, doc sync) và rà soát 2 điểm `Needs Investigation` với chủ sản phẩm.
+### Phase F — Chuẩn hóa Design System, UI Copy, SEO & Hoàn thiện Vận hành (P2–P3)
+- **Scope**: Triển khai trọn vẹn `AUD-16` (`AUD-16A` Việt hóa jargon kỹ thuật & đồng bộ nhãn điều khiển + `AUD-16B` chuẩn hóa design tokens màu/bo góc), `AUD-17` (SEO, manifest maskable, version sync, doc sync) và rà soát 2 điểm `Needs Investigation` với chủ sản phẩm.
 - **Files / Modules affected**:
   - `src/index.css`, `index.html`, `public/manifest.webmanifest`, `public/robots.txt`, `public/sitemap.xml`
+  - `src/components/Dashboard.tsx`, `src/components/SettingsView.tsx`, `src/components/Sidebar.tsx`, `src/components/ExamView.tsx`, `src/features/cram/stages/CramExamStage.tsx`, `CramResultStage.tsx`
   - `package.json`, `vite.config.ts`, `SPEC.md`, `README.md`
 - **Implementation Strategy**:
-  1. Chuẩn hóa radius (`rounded-xl`/`rounded-2xl`) và loại bỏ màu `indigo` lệch quy ước trong `Sidebar`, `ExamRoomView`, `SettingsView`.
-  2. Thêm OG/Twitter meta tags, `canonical`, `robots.txt`, `sitemap.xml`; tạo icon `maskable` riêng có vùng đệm an toàn trong `manifest.webmanifest`.
-  3. Inject `__APP_VERSION__` từ `package.json` vào `vite.config.ts` thay vì hardcode `'1.3.0'` trong `AppContext`; đồng bộ `SPEC.md`.
-  4. Đối chiếu lại văn bản pháp lý (`DOC_TT_108_2026` / `CV 2262`) và quyết định sản phẩm về phần `explanation` 600 câu + chiến lược 18 Đề Mẫu.
+  1. Việt hóa toàn bộ jargon kỹ thuật (`Blueprint`, `seeded RNG`, `Spaced Learning`, `B_2025_TRANSITION`) và đồng bộ nhãn điều khiển (`Câu tiếp`, `Phiếu câu hỏi`, `Tự động chuyển câu`) — `AUD-16A`.
+  2. Chuẩn hóa radius (`rounded-xl`/`rounded-2xl`) và loại bỏ màu `indigo` lệch quy ước trong `Sidebar`, `ExamRoomView`, `SettingsView` — `AUD-16B`.
+  3. Thêm OG/Twitter meta tags, `canonical`, `robots.txt`, `sitemap.xml`; tạo icon `maskable` riêng có vùng đệm an toàn trong `manifest.webmanifest`.
+  4. Inject `__APP_VERSION__` từ `package.json` vào `vite.config.ts` thay vì hardcode `'1.3.0'` trong `AppContext`; đồng bộ `SPEC.md`.
+  5. Đối chiếu lại văn bản pháp lý (`DOC_TT_108_2026` / `CV 2262`) và quyết định sản phẩm về phần `explanation` 600 câu + chiến lược 18 Đề Mẫu.
 - **Dependencies**: Phase E.
 - **Risk Assessment**: Rất thấp.
 - **Regression Tests**: Lighthouse PWA + SEO audit trên production preview, kiểm tra Chrome DevTools Manifest không còn warning.
@@ -197,10 +201,10 @@
 
 ## 4. Next IDE Task Đề xuất Thực hiện Ngay
 
-Phase A (`Batch 1 → 2B3` + P0 `AUD-01`, `AUD-02`, `AUD-03`) và **Phase B (`AUD-04`, `AUD-05`, `AUD-06`, `AUD-07`, `AUD-08` + Phase 5 Integration/Browser QA)** đều đã **Completed (PASS)** ở phạm vi mã nguồn, kiểm thử và Browser QA cục bộ. Bước tiếp theo chuyển sang **Phase C — Accessibility (WCAG 2.2 AA), Mobile UX & Sửa lỗi Hiển thị (P1)**:
+Phase A (`Batch 1 → 2B3` + P0 `AUD-01`, `AUD-02`, `AUD-03`), **Phase B (`AUD-04`–`AUD-08`)** và **Phase C (`AUD-10` Accessibility + `AUD-11` Mobile UX & Visual Refinement)** đều đã **Completed (PASS)** ở phạm vi mã nguồn, kiểm thử và Browser QA cục bộ. Bước tiếp theo chuyển sang **Phase D — Tối ưu Hiệu năng Bundle, Font & Kho 318 Ảnh (P1 — `AUD-09`)**:
 
-1. **`AUD-10` (WCAG 2.2 AA)**: Tạo primitive `<AccessibleDialog>` (focus trap, return focus, Esc close, body scroll lock) thay thế toàn bộ 6 modal hiện có; hợp nhất 1 thẻ `<h1>` duy nhất tại `ExamRoomView.tsx`; bổ sung `aria-live` cho phản hồi đáp án và mốc cảnh báo giờ thi.
-2. **`AUD-11` (UI/UX & Mobile)**: Khắc phục tràn tab phiếu câu hỏi trên Desktop (`ExamView`, `CramExamStage`) + Focus Mode thu gọn Sidebar khi thi; chuẩn hóa touch target `≥ 44×44px` trên mobile; hiển thị `%` chương trên mobile Dashboard; lưu `currentIndex` ôn tập theo bộ lọc.
-3. **`AUD-16` (phần copy rõ ràng)**: Việt hóa toàn bộ jargon kỹ thuật (`Blueprint`, `seeded RNG`, `Spaced Learning`, `B_2025_TRANSITION`) và đồng bộ nhãn điều khiển trên toàn ứng dụng.
+1. **Self-host Font (`SEC-06` / `AUD-09`)**: Gỡ render-blocking `@import` Google Fonts khỏi `src/index.css`, chuyển sang self-host `Be Vietnam Pro` cục bộ để loại bỏ external request và giảm FCP.
+2. **Code-splitting & Tách `questions.json` (`AUD-09`)**: Lazy-load các view phụ và tách tải dữ liệu câu hỏi (`questionRepository.ts`) nhằm đưa initial JS đồng bộ từ **288 kB gzip → < 160 kB gzip** và hết cảnh báo `vendor` chunk > 500 kB (đồng bộ SW precache manifest).
+3. **Tối ưu 318 ảnh PNG → WebP (`AUD-09`)**: Chuyển đổi 318 ảnh câu hỏi giảm ít nhất **60%** dung lượng (từ 36.09 MB) kèm manifest `width`/`height` chống CLS (`< 0.05`) và kiểm định trực quan độ sắc nét biển báo/sa hình.
 
-*Ghi chú: Đợt nâng cấp dependency hiện hữu (`vite`, `react`, `typescript`, `vitest`, `dexie`, `tailwindcss`, `fake-indexeddb`) nếu thực hiện cần tách thành task/PR riêng sau các bản sửa ưu tiên P1.*
+*Ghi chú: `AUD-16` (chuẩn hóa UI copy/jargon + design tokens, P2) đã được gom trọn vẹn về **Phase F**. Đợt nâng cấp dependency hiện hữu (`vite`, `react`, `typescript`, `vitest`, `dexie`, `tailwindcss`, `fake-indexeddb`) nếu thực hiện cần tách thành task/PR riêng sau các bản sửa ưu tiên P1.*

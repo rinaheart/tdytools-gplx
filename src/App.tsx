@@ -50,6 +50,17 @@ export const AppContent: React.FC = () => {
     dismissStorageAlert
   } = useApp();
 
+  // Desktop Focus Mode: tự động ẩn Sidebar khi đang ở phòng thi, có thể bật lại bất kỳ lúc nào mà không ảnh hưởng phiên thi
+  const [desktopExamSidebarVisible, setDesktopExamSidebarVisible] = useState(false);
+
+  useEffect(() => {
+    if (currentView !== 'exam') {
+      setDesktopExamSidebarVisible(false);
+    }
+  }, [currentView]);
+
+  const isDesktopFocusMode = currentView === 'exam' && !desktopExamSidebarVisible;
+
   useEffect(() => {
     const isCramExamStage =
       cramSession?.status === 'active' &&
@@ -135,14 +146,14 @@ export const AppContent: React.FC = () => {
         Bỏ qua đến nội dung chính
       </a>
 
-      {currentView !== 'cram' && <Sidebar />}
+      {currentView !== 'cram' && <Sidebar isFocusModeHidden={isDesktopFocusMode} />}
 
       <div className="flex-1 flex flex-col min-w-0 min-h-screen">
         {storageAlert && (
           <div
             role="alert"
             aria-live="assertive"
-            className="bg-rose-600 text-white px-4 py-2.5 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 shadow-sm"
+            className="bg-rose-600 text-white px-4 py-2 text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 shadow-sm"
           >
             <div className="flex items-center gap-2 min-w-0">
               <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -152,7 +163,7 @@ export const AppContent: React.FC = () => {
               type="button"
               onClick={dismissStorageAlert}
               aria-label="Đóng thông báo lỗi lưu trữ"
-              className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-white/15 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg hover:bg-white/15 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -162,7 +173,7 @@ export const AppContent: React.FC = () => {
         {activeSession && currentView !== 'exam' && currentView !== 'cram' && (
           <aside
             aria-label="Thông báo bài thi đang làm dở"
-            className="bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 px-4 py-2 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 shadow-sm"
+            className="bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 shadow-sm"
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="relative flex h-2 w-2 flex-shrink-0" aria-hidden="true">
@@ -173,18 +184,18 @@ export const AppContent: React.FC = () => {
                 Đang thi dở: <strong className="font-bold">{activeSession.title}</strong>
               </span>
             </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
               <button
                 type="button"
                 onClick={resumeExamSession}
-                className="bg-slate-950 text-amber-300 text-xs min-h-[32px] px-3 py-1.5 rounded-lg font-bold hover:bg-slate-900 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-1 focus-visible:ring-offset-amber-500"
+                className="bg-slate-950 text-amber-300 text-xs min-h-[44px] px-3 py-2 rounded-xl font-bold hover:bg-slate-900 active:scale-95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-1 focus-visible:ring-offset-amber-500 whitespace-nowrap"
               >
                 Tiếp tục làm bài
               </button>
               <button
                 type="button"
                 onClick={cancelActiveSession}
-                className="min-h-[32px] min-w-[44px] px-2.5 py-1 rounded-lg text-xs text-slate-950 hover:bg-slate-950/15 underline font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950"
+                className="min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-xl text-xs text-slate-950 hover:bg-slate-950/15 underline font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950"
               >
                 Hủy
               </button>
@@ -199,13 +210,18 @@ export const AppContent: React.FC = () => {
             currentView === 'cram'
               ? 'p-0'
               : currentView === 'exam'
-                ? 'max-w-5xl px-2 sm:px-6 lg:px-8 py-2.5 sm:py-5 pb-10 md:pb-8'
+                ? `${isDesktopFocusMode ? 'max-w-6xl' : 'max-w-5xl'} px-2 sm:px-6 lg:px-8 py-2.5 sm:py-5 pb-10 md:pb-8`
                 : 'max-w-5xl px-2 sm:px-6 lg:px-8 py-2.5 sm:py-5 pb-24 md:pb-8'
           }`}
         >
           {currentView === 'dashboard' && <Dashboard />}
           {currentView === 'practice' && <PracticeView />}
-          {currentView === 'exam' && <ExamView />}
+          {currentView === 'exam' && (
+            <ExamView
+              isDesktopSidebarVisible={desktopExamSidebarVisible}
+              onToggleDesktopSidebar={() => setDesktopExamSidebarVisible(prev => !prev)}
+            />
+          )}
           {currentView === 'result' && <ExamResultView />}
           {currentView === 'review' && <ReviewQueueView />}
           {currentView === 'fixed-exams' && <FixedExamsView />}

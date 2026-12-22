@@ -10,6 +10,7 @@ export function scrollToTop(behavior: 'smooth' | 'auto' = 'smooth'): void {
 }
 
 export function isShortcutBlocked(e: KeyboardEvent): boolean {
+  if (e.defaultPrevented) return true;
   if (e.metaKey || e.ctrlKey || e.altKey) return true;
   const target = e.target as HTMLElement | null;
   if (
@@ -21,7 +22,18 @@ export function isShortcutBlocked(e: KeyboardEvent): boolean {
   ) {
     return true;
   }
-  if (typeof document !== 'undefined' && document.querySelector('[role="dialog"][aria-modal="true"]')) {
+  if (
+    target &&
+    typeof target.closest === 'function' &&
+    target.closest('[role="tablist"]') &&
+    (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End')
+  ) {
+    return true;
+  }
+  if (
+    typeof document !== 'undefined' &&
+    document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')
+  ) {
     return true;
   }
   return false;

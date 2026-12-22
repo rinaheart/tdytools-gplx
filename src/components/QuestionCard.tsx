@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import type { Question, ExamModePolicy, UserProgressItem } from '../types/quiz';
 import { Bookmark, Check, X, AlertTriangle, Maximize2, Flag } from 'lucide-react';
 import { detectHorizontalSwipe } from '../utils/quizUx';
+import { AccessibleDialog } from './ui/AccessibleDialog';
 
 interface QuestionCardProps {
   question: Question;
@@ -63,17 +64,6 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
     if (dir === 'next') onSwipeNext?.();
     else if (dir === 'prev') onSwipePrev?.();
   };
-
-  useEffect(() => {
-    if (!isZoomed) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsZoomed(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isZoomed]);
 
   const isAnswered = selectedOptionId !== undefined;
   const isBookmarked = progress?.isBookmarked || false;
@@ -170,7 +160,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 onClick={onToggleFlag}
                 aria-pressed={isFlagged}
                 title={isFlagged ? 'Bỏ gắn cờ xem lại (Phím F)' : 'Gắn cờ xem lại (Phím F)'}
-                className={`inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[44px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold transition active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] px-3 rounded-xl border text-xs font-bold transition active:scale-95 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   isFlagged
                     ? 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/40'
                     : 'text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800/80'
@@ -185,7 +175,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               <button
                 type="button"
                 onClick={onToggleBookmark}
-                className={`p-2 min-w-[40px] min-h-[40px] sm:min-w-[44px] sm:min-h-[44px] flex items-center justify-center rounded-xl transition active:scale-90 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                className={`p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl transition active:scale-90 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   isBookmarked
                     ? 'text-amber-600 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30'
                     : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80'
@@ -230,32 +220,31 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
       )}
 
       {/* Modal Lightbox for Zoomed Image */}
-      {isZoomed && imgSrc && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Hình ảnh phóng to"
-          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+      <AccessibleDialog
+        open={Boolean(isZoomed && imgSrc)}
+        onClose={() => setIsZoomed(false)}
+        ariaLabel={`Hình ảnh phóng to cho câu ${question.questionNumber}`}
+        backdropClassName="bg-slate-950/90 backdrop-blur-sm"
+        overlayClassName="flex items-center justify-center p-4"
+        panelClassName="relative max-w-4xl max-h-[90vh] flex flex-col items-center"
+      >
+        <button
+          type="button"
+          aria-label="Đóng ảnh phóng to"
           onClick={() => setIsZoomed(false)}
+          className="self-end mb-2 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-white/95 hover:text-white bg-white/15 hover:bg-white/25 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
-          <div className="relative max-w-4xl max-h-[90vh] flex flex-col items-center" onClick={e => e.stopPropagation()}>
-            <button
-              type="button"
-              aria-label="Đóng ảnh phóng to"
-              onClick={() => setIsZoomed(false)}
-              className="absolute -top-12 right-0 p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-white/90 hover:text-white bg-white/15 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              <X className="w-6 h-6" aria-hidden="true" />
-            </button>
-            <img
-              src={imgSrc}
-              alt={`Hình ảnh minh họa phóng to câu ${question.questionNumber}`}
-              className="max-h-[85vh] w-auto object-contain rounded-xl shadow-2xl"
-              decoding="async"
-            />
-          </div>
-        </div>
-      )}
+          <X className="w-6 h-6" aria-hidden="true" />
+        </button>
+        {imgSrc && (
+          <img
+            src={imgSrc}
+            alt={`Hình ảnh minh họa phóng to câu ${question.questionNumber}`}
+            className="max-h-[82vh] w-auto object-contain rounded-xl shadow-2xl"
+            decoding="async"
+          />
+        )}
+      </AccessibleDialog>
 
       {/* Options List */}
       <div className="space-y-2 sm:space-y-3" role="radiogroup" aria-label={`Các phương án trả lời câu ${question.questionNumber}`}>
@@ -304,34 +293,36 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         })}
       </div>
 
-      {/* Phản hồi đáp án chuẩn xác & dẫn chiếu nguồn trang gốc (không hứa giả giải thích) */}
-      {policy.showExplanation && isAnswered && !showImmediateAnswer && (
-        <div className="mt-4 sm:mt-5 p-3.5 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 text-sm animate-slide-up space-y-1.5">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            {selectedOptionId === correctOption?.id ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-bold text-xs sm:text-sm">
-                <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Chính xác! Đáp án số {correctOption?.id}</span>
+      {/* Phản hồi đáp án chuẩn xác & dẫn chiếu nguồn trang gốc (Persistent polite live region) */}
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {policy.showExplanation && isAnswered && !showImmediateAnswer && (
+          <div className="mt-4 sm:mt-5 p-3.5 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 text-sm animate-slide-up space-y-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              {selectedOptionId === correctOption?.id ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-bold text-xs sm:text-sm">
+                  <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Chính xác! Đáp án số {correctOption?.id}</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-rose-700 dark:text-rose-400 font-bold text-xs sm:text-sm">
+                  <X className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Chưa đúng — Đáp án đúng là phương án số {correctOption?.id}</span>
+                </span>
+              )}
+
+              <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+                Chương {question.chapterId} • Trang {question.source.page} (CV 2262/CSGT-P5)
               </span>
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-rose-700 dark:text-rose-400 font-bold text-xs sm:text-sm">
-                <X className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>Chưa đúng — Đáp án đúng là phương án số {correctOption?.id}</span>
-              </span>
+            </div>
+
+            {selectedOptionId !== correctOption?.id && correctOption && (
+              <p className="text-slate-700 dark:text-slate-200 leading-relaxed text-xs sm:text-sm font-medium pt-0.5">
+                “{correctOption.id}. {correctOption.text}”
+              </p>
             )}
-
-            <span className="text-[11px] text-slate-600 dark:text-slate-400 font-mono tabular-nums">
-              Chương {question.chapterId} • Trang {question.source.page} (CV 2262/CSGT-P5)
-            </span>
           </div>
-
-          {selectedOptionId !== correctOption?.id && correctOption && (
-            <p className="text-slate-700 dark:text-slate-200 leading-relaxed text-xs sm:text-sm font-medium pt-0.5">
-              “{correctOption.id}. {correctOption.text}”
-            </p>
-          )}
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

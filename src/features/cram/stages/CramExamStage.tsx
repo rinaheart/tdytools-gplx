@@ -9,6 +9,8 @@ import {
 } from '../../../services/cramEngine';
 import { submitExamAtomically } from '../../../services/attemptService';
 import { QuestionCard } from '../../../components/QuestionCard';
+import { AccessibleDialog } from '../../../components/ui/AccessibleDialog';
+import { ExamSheetFilterTabs } from '../../../components/ui/ExamSheetFilterTabs';
 import { Clock, AlertTriangle, ArrowRight, ArrowLeft, Flag } from 'lucide-react';
 import {
   formatUnansweredPreview,
@@ -16,6 +18,10 @@ import {
   isShortcutBlocked,
   scrollToTop
 } from '../../../utils/quizUx';
+import {
+  EXAM_TIMER_MILESTONES,
+  createTimerMilestoneTracker
+} from '../../../utils/examLiveAnnouncement';
 
 interface CramExamStageProps {
   examNumber: 1 | 2;
@@ -243,14 +249,28 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
     };
   }, []);
 
+  const [politeTimerMessage, setPoliteTimerMessage] = useState('');
+  const [assertiveTimerMessage, setAssertiveTimerMessage] = useState('');
+  const timerMilestoneTrackerRef = useRef(createTimerMilestoneTracker(EXAM_TIMER_MILESTONES));
+
   useEffect(() => {
-    if (!showSubmitConfirm) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowSubmitConfirm(false);
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [showSubmitConfirm]);
+    timerMilestoneTrackerRef.current.reset(
+      computeCramExamRemainingSeconds(draftTimingRef.current, isPausedRef.current, examAllocatedSeconds)
+    );
+    setPoliteTimerMessage('');
+    setAssertiveTimerMessage('');
+  }, [session.id, examNumber, examAllocatedSeconds]);
+
+  useEffect(() => {
+    if (session.isPaused || isSubmitting) return;
+    const event = timerMilestoneTrackerRef.current.evaluate(remainingSeconds);
+    if (!event) return;
+    if (event.politeness === 'assertive') {
+      setAssertiveTimerMessage(event.message);
+    } else {
+      setPoliteTimerMessage(event.message);
+    }
+  }, [isSubmitting, remainingSeconds, session.isPaused]);
 
   const syncDraft = useCallback(
     (
@@ -429,7 +449,7 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
               role="switch"
               aria-checked={autoAdvance}
               onClick={toggleAutoAdvance}
-              className={`inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 autoAdvance
                   ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-300 dark:border-blue-500/30'
                   : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
@@ -494,36 +514,13 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
             </span>
           </div>
 
-          <div
-            role="group"
-            aria-label="Lọc danh sách câu hỏi"
-            className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80"
-          >
-            {(
-              [
-                { id: 'all', label: `Tất cả (${examQuestions.length})` },
-                { id: 'unanswered', label: `Chưa làm (${unansweredCount})` },
-                { id: 'flagged', label: `Đánh dấu (${flaggedCount})` }
-              ] as const
-            ).map(tab => {
-              const active = sheetFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSheetFilter(tab.id)}
-                  className={`min-h-[34px] px-1 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-                    active
-                      ? 'bg-white dark:bg-[#121826] text-blue-700 dark:text-blue-300 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
+          <ExamSheetFilterTabs
+            value={sheetFilter}
+            onChange={setSheetFilter}
+            totalCount={examQuestions.length}
+            unansweredCount={unansweredCount}
+            flaggedCount={flaggedCount}
+          />
 
           {filteredSheetItems.length > 0 ? (
             <div className="grid grid-cols-5 gap-2">
@@ -546,7 +543,7 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
                     type="button"
                     aria-label={`Câu ${idx + 1}${hasChosen ? ', Đã chọn' : ', Chưa chọn'}${isFlaggedItem ? ', Đã gắn cờ' : ''}`}
                     onClick={() => navigateToQuestion(idx)}
-                    className={`relative h-10 rounded-xl text-xs font-bold font-mono tabular-nums flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${btnClass}`}
+                    className={`relative h-11 lg:h-10 rounded-xl text-xs font-bold font-mono tabular-nums flex items-center justify-center transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${btnClass}`}
                   >
                     {idx + 1}
                     {isFlaggedItem && (
@@ -578,45 +575,46 @@ export const CramExamStage: React.FC<CramExamStageProps> = ({
         </div>
       </div>
 
+      {/* Vùng thông báo ARIA cho mốc thời gian bài thi thử cấp tốc */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {politeTimerMessage}
+      </div>
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">
+        {assertiveTimerMessage}
+      </div>
+
       {/* Xác nhận nộp bài khi còn câu trống */}
-      {showSubmitConfirm && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Xác nhận nộp bài thi thử cấp tốc"
-          onClick={() => setShowSubmitConfirm(false)}
-          className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            className="max-w-md w-full bg-white dark:bg-[#121826] p-6 rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-800 space-y-4"
+      <AccessibleDialog
+        open={showSubmitConfirm}
+        onClose={() => setShowSubmitConfirm(false)}
+        ariaLabelledBy="cram-exam-submit-title"
+        ariaDescribedBy="cram-exam-submit-desc"
+        panelClassName="max-w-md w-full bg-white dark:bg-[#121826] p-6 rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-800 space-y-4"
+      >
+        <h2 id="cram-exam-submit-title" className="text-lg font-bold text-slate-900 dark:text-white">
+          Bạn còn {unansweredCount} câu chưa trả lời
+        </h2>
+        <p id="cram-exam-submit-desc" className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          Chưa trả lời: <strong>{unansweredPreviewText}</strong>. Các câu bỏ trống sẽ được tính là sai.
+          {flaggedCount > 0 ? ` Hiện có ${flaggedCount} câu đang gắn cờ xem lại.` : ''} Bạn có chắc chắn muốn nộp bài thi thử #{examNumber} ngay bây giờ?
+        </p>
+        <div className="flex items-center justify-end gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => setShowSubmitConfirm(false)}
+            className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
           >
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-              Bạn còn {unansweredCount} câu chưa trả lời
-            </h2>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Chưa trả lời: <strong>{unansweredPreviewText}</strong>. Các câu bỏ trống sẽ được tính là sai.
-              {flaggedCount > 0 ? ` Hiện có ${flaggedCount} câu đang gắn cờ xem lại.` : ''} Bạn có chắc chắn muốn nộp bài thi thử #{examNumber} ngay bây giờ?
-            </p>
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowSubmitConfirm(false)}
-                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
-              >
-                Làm tiếp
-              </button>
-              <button
-                type="button"
-                onClick={executeSubmit}
-                className="min-h-[40px] px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-              >
-                Nộp bài ngay
-              </button>
-            </div>
-          </div>
+            Làm tiếp
+          </button>
+          <button
+            type="button"
+            onClick={executeSubmit}
+            className="min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+          >
+            Nộp bài ngay
+          </button>
         </div>
-      )}
+      </AccessibleDialog>
     </div>
   );
 };

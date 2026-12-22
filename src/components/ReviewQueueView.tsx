@@ -5,6 +5,11 @@ import { QuestionCard } from './QuestionCard';
 import { PRACTICE_MODE_POLICY } from '../types/quiz';
 import { getOptionIndexFromKey, isShortcutBlocked, scrollToTop } from '../utils/quizUx';
 import {
+  getReviewFilterKey,
+  practicePositionStore,
+  resolveRestoredIndex
+} from '../utils/practicePosition';
+import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
@@ -27,6 +32,11 @@ export const ReviewQueueView: React.FC = () => {
   const [currentPracticeIndex, setCurrentPracticeIndex] = useState<number>(0);
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
 
+  const filterKey = useMemo(
+    () => getReviewFilterKey(includeUnseenCritical),
+    [includeUnseenCritical]
+  );
+
   const qMap = useMemo(() => new Map(questions.map(q => [q.id, q])), [questions]);
 
   const rankedQuestions = useMemo(() => {
@@ -40,14 +50,49 @@ export const ReviewQueueView: React.FC = () => {
       .sort((a, b) => b.score - a.score);
   }, [questions, progressMap, includeUnseenCritical]);
 
-  const startPracticeSession = (startIndex: number = 0) => {
+  const startPracticeSession = (explicitStartIndex?: number) => {
     const snapshotIds = rankedQuestions.map(item => item.question.id);
     if (snapshotIds.length === 0) return;
+    const nextIdx =
+      explicitStartIndex !== undefined
+        ? Math.max(0, Math.min(snapshotIds.length - 1, explicitStartIndex))
+        : resolveRestoredIndex(snapshotIds, practicePositionStore.get(filterKey));
     setPracticeQueueIds(snapshotIds);
     setSelectedAnswers({});
-    setCurrentPracticeIndex(startIndex);
+    setCurrentPracticeIndex(nextIdx);
+    const targetId = snapshotIds[nextIdx];
+    if (targetId) {
+      practicePositionStore.set(filterKey, { questionId: targetId, index: nextIdx });
+    }
     setActiveTab('practice');
     scrollToTop('smooth');
+  };
+
+  const handleToggleIncludeUnseen = () => {
+    const nextValue = !includeUnseenCritical;
+    setIncludeUnseenCritical(nextValue);
+
+    // Khi đang ở tab luyện tập trực tiếp, cập nhật hàng đợi theo bộ lọc mới và khôi phục vị trí riêng của bộ lọc đó
+    if (activeTab === 'practice') {
+      const nextCandidates = getQuestionsNeedingReview(questions, progressMap, nextValue)
+        .map(q => ({
+          question: q,
+          score: calculateReviewPriorityScore(q, progressMap.get(q.id))
+        }))
+        .sort((a, b) => b.score - a.score);
+      const nextIds = nextCandidates.map(i => i.question.id);
+      const nextKey = getReviewFilterKey(nextValue);
+      setPracticeQueueIds(nextIds);
+      setSelectedAnswers({});
+      if (nextIds.length === 0) {
+        setCurrentPracticeIndex(0);
+        setActiveTab('queue');
+      } else {
+        setCurrentPracticeIndex(
+          resolveRestoredIndex(nextIds, practicePositionStore.get(nextKey))
+        );
+      }
+    }
   };
 
   const activePracticeQuestions = useMemo(() => {
@@ -58,6 +103,14 @@ export const ReviewQueueView: React.FC = () => {
   const safeIndex = Math.min(Math.max(0, currentPracticeIndex), Math.max(0, activePracticeQuestions.length - 1));
   const currentQuestion = activePracticeQuestions[safeIndex];
   const currentProgress = currentQuestion ? progressMap.get(currentQuestion.id) : undefined;
+
+  useEffect(() => {
+    if (activeTab !== 'practice' || !currentQuestion) return;
+    practicePositionStore.set(filterKey, {
+      questionId: currentQuestion.id,
+      index: safeIndex
+    });
+  }, [activeTab, currentQuestion, filterKey, safeIndex]);
 
   useEffect(() => {
     if (activeTab !== 'practice') return;
@@ -111,7 +164,7 @@ export const ReviewQueueView: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => startPracticeSession(0)}
+            onClick={() => startPracticeSession()}
             disabled={rankedQuestions.length === 0}
             className="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-6 py-3.5 rounded-xl font-bold text-sm shadow-md shadow-blue-600/20 active:scale-[0.98] transition disabled:opacity-40 touch-target flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
@@ -129,7 +182,7 @@ export const ReviewQueueView: React.FC = () => {
             role="tab"
             aria-selected={activeTab === 'queue'}
             onClick={() => setActiveTab('queue')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               activeTab === 'queue'
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -141,9 +194,9 @@ export const ReviewQueueView: React.FC = () => {
             type="button"
             role="tab"
             aria-selected={activeTab === 'practice'}
-            onClick={() => startPracticeSession(0)}
+            onClick={() => startPracticeSession()}
             disabled={rankedQuestions.length === 0 && activePracticeQuestions.length === 0}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`min-h-[44px] px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               activeTab === 'practice'
                 ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -156,8 +209,8 @@ export const ReviewQueueView: React.FC = () => {
         <button
           type="button"
           aria-pressed={includeUnseenCritical}
-          onClick={() => setIncludeUnseenCritical(prev => !prev)}
-          className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
+          onClick={handleToggleIncludeUnseen}
+          className={`inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-bold border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 ${
             includeUnseenCritical
               ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
               : 'bg-white dark:bg-[#121826] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'

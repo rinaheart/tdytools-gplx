@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { QuestionCard } from './QuestionCard';
 import { PRACTICE_MODE_POLICY } from '../types/quiz';
@@ -35,6 +35,19 @@ export const SearchView: React.FC = () => {
     });
   }, [questions, query, selectedChapter, criticalOnly, hasImageOnly]);
 
+  const [resultAnnouncement, setResultAnnouncement] = useState('');
+  const hasInteractedRef = useRef(false);
+
+  useEffect(() => {
+    const hasFilter = query.trim().length > 0 || selectedChapter !== undefined || criticalOnly || hasImageOnly;
+    if (!hasFilter && !hasInteractedRef.current) return;
+    hasInteractedRef.current = true;
+    const timer = window.setTimeout(() => {
+      setResultAnnouncement(`Tìm thấy ${searchResults.length} kết quả phù hợp.`);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [criticalOnly, hasImageOnly, query, searchResults.length, selectedChapter]);
+
   return (
     <div className="max-w-4xl mx-auto space-y-5 pb-24 animate-fade-in">
       <h1 className="sr-only">Tìm kiếm 600 câu hỏi GPLX Hạng B</h1>
@@ -51,14 +64,14 @@ export const SearchView: React.FC = () => {
             autoComplete="off"
             spellCheck={false}
             aria-label="Tìm kiếm câu hỏi trong ngân hàng 600 câu"
-            className="w-full bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 pl-12 pr-11 py-3.5 rounded-2xl text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition text-slate-900 dark:text-white"
+            className="w-full bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 pl-12 pr-12 py-3.5 rounded-2xl text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition text-slate-900 dark:text-white"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Xóa từ khóa tìm kiếm"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="absolute right-1 top-1/2 -translate-y-1/2 p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -111,6 +124,9 @@ export const SearchView: React.FC = () => {
 
       <div className="text-xs font-mono tabular-nums font-bold text-slate-500 dark:text-slate-400 px-2">
         Tìm thấy <strong className="text-slate-900 dark:text-white font-mono tabular-nums">{searchResults.length}</strong> kết quả phù hợp
+      </div>
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {resultAnnouncement}
       </div>
 
       <div className="space-y-4">

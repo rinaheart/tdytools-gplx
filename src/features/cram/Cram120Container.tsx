@@ -17,6 +17,11 @@ import { CramExamStage } from './stages/CramExamStage';
 import { FailureAnalysisStage } from './stages/FailureAnalysisStage';
 import { CramResultStage } from './stages/CramResultStage';
 import { db } from '../../db/dexie';
+import { AccessibleDialog } from '../../components/ui/AccessibleDialog';
+import {
+  CRAM_SESSION_TIMER_MILESTONES,
+  createTimerMilestoneTracker
+} from '../../utils/examLiveAnnouncement';
 
 import {
   Clock,
@@ -97,14 +102,15 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
     setCurrentSession(session);
   }, [session]);
 
+  const [politeAnnouncement, setPoliteAnnouncement] = useState('');
+  const [assertiveAnnouncement, setAssertiveAnnouncement] = useState('');
+  const milestoneTrackerRef = useRef(createTimerMilestoneTracker(CRAM_SESSION_TIMER_MILESTONES));
+
   useEffect(() => {
-    if (!showExitConfirm) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowExitConfirm(false);
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [showExitConfirm]);
+    milestoneTrackerRef.current.reset(computeCramSessionRemainingSeconds(currentSessionRef.current));
+    setPoliteAnnouncement('');
+    setAssertiveAnnouncement('');
+  }, [session.id]);
 
   const handleStageRecordAnswer = useCallback(
     (questionId: string, selectedOptionId: number) => {
@@ -193,11 +199,27 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
     return () => clearInterval(timer);
   }, [currentSession.deadlineAt, currentSession.isPaused, currentSession.pausedAt, currentSession.status]);
 
+  useEffect(() => {
+    if (currentSession.status !== 'active' || currentSession.isPaused) return;
+    const event = milestoneTrackerRef.current.evaluate(remainingTotalSeconds);
+    if (!event) return;
+    if (event.politeness === 'assertive') {
+      setAssertiveAnnouncement(event.message);
+    } else {
+      setPoliteAnnouncement(event.message);
+    }
+  }, [currentSession.isPaused, currentSession.status, remainingTotalSeconds]);
+
   const handleTogglePause = async () => {
     const fresh = currentSessionRef.current;
     const updated = fresh.isPaused ? resumeCramSession(fresh) : pauseCramSession(fresh);
     currentSessionRef.current = updated;
     setCurrentSession(updated);
+    setPoliteAnnouncement(
+      updated.isPaused
+        ? 'Đã tạm dừng phiên ôn tập cấp tốc 120 phút.'
+        : 'Đã tiếp tục phiên ôn tập cấp tốc 120 phút.'
+    );
     onUpdateSession(updated);
     await saveCramSession(updated);
   };
@@ -390,7 +412,7 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
               onClick={handleTogglePause}
               title={currentSession.isPaused ? 'Tiếp tục đếm giờ' : 'Tạm dừng đếm giờ'}
               aria-label={currentSession.isPaused ? 'Tiếp tục đếm giờ' : 'Tạm dừng đếm giờ'}
-              className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {currentSession.isPaused ? (
                 <Play className="w-4 h-4 text-emerald-500 fill-current" aria-hidden="true" />
@@ -404,7 +426,7 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
               onClick={() => setShowExitConfirm(true)}
               title="Tùy chọn thoát"
               aria-label="Tùy chọn thoát lộ trình cấp tốc"
-              className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               <LogOut className="w-4 h-4" aria-hidden="true" />
             </button>
@@ -425,7 +447,7 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
           <button
             type="button"
             onClick={handleTogglePause}
-            className="inline-flex items-center gap-2 min-h-[40px] bg-amber-700 hover:bg-amber-800 text-white px-5 py-2 rounded-xl text-xs font-bold shadow-md transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2"
+            className="inline-flex items-center gap-2 min-h-[44px] bg-amber-700 hover:bg-amber-800 text-white px-5 py-2.5 rounded-xl text-xs font-bold shadow-md transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2"
           >
             <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
             <span>Tiếp tục phiên học</span>
@@ -543,57 +565,58 @@ export const Cram120Container: React.FC<Cram120ContainerProps> = ({
         )}
       </div>
 
+      {/* Vùng thông báo ARIA cho mốc thời gian 120 phút và trạng thái tạm dừng */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {politeAnnouncement}
+      </div>
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">
+        {assertiveAnnouncement}
+      </div>
+
       {/* 4. EXIT / ABANDON MODAL */}
-      {showExitConfirm && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Tùy chọn rời khỏi lộ trình cấp tốc"
-          onClick={() => setShowExitConfirm(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm animate-fade-in"
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            className="bg-white dark:bg-[#0f1523] border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4"
+      <AccessibleDialog
+        open={showExitConfirm}
+        onClose={() => setShowExitConfirm(false)}
+        ariaLabelledBy="cram-exit-dialog-title"
+        ariaDescribedBy="cram-exit-dialog-desc"
+        panelClassName="bg-white dark:bg-[#0f1523] border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="cram-exit-dialog-title" className="text-base font-bold text-slate-900 dark:text-white">
+            Rời Khỏi Lộ Trình Cấp Tốc?
+          </h2>
+          <button
+            type="button"
+            onClick={() => setShowExitConfirm(false)}
+            aria-label="Đóng hộp thoại"
+            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                Rời Khỏi Lộ Trình Cấp Tốc?
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowExitConfirm(false)}
-                aria-label="Đóng hộp thoại"
-                className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Bạn có thể chọn <strong>Lưu lại và tiếp tục sau</strong> (giữ nguyên câu hỏi đang làm) hoặc <strong>Hủy bỏ lộ trình</strong> để bắt đầu mới vào lần sau.
-            </p>
-
-            <div className="space-y-2 pt-2">
-              <button
-                type="button"
-                onClick={handleSafeExit}
-                className="w-full min-h-[40px] py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-              >
-                Lưu lại & Quay về Dashboard
-              </button>
-
-              <button
-                type="button"
-                onClick={handleAbandon}
-                className="w-full min-h-[40px] py-2.5 px-4 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 font-bold text-xs rounded-xl hover:bg-rose-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-              >
-                Hủy bỏ lộ trình này
-              </button>
-            </div>
-          </div>
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
         </div>
-      )}
+
+        <p id="cram-exit-dialog-desc" className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+          Bạn có thể chọn <strong>Lưu lại và tiếp tục sau</strong> (giữ nguyên câu hỏi đang làm) hoặc <strong>Hủy bỏ lộ trình</strong> để bắt đầu mới vào lần sau.
+        </p>
+
+        <div className="space-y-2 pt-2">
+          <button
+            type="button"
+            onClick={handleSafeExit}
+            className="w-full min-h-[44px] py-2.5 px-4 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+          >
+            Lưu lại & Quay về Dashboard
+          </button>
+
+          <button
+            type="button"
+            onClick={handleAbandon}
+            className="w-full min-h-[44px] py-2.5 px-4 bg-rose-50 dark:bg-rose-500/10 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/20 font-bold text-xs rounded-xl hover:bg-rose-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+          >
+            Hủy bỏ lộ trình này
+          </button>
+        </div>
+      </AccessibleDialog>
     </div>
   );
 };

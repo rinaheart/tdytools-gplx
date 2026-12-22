@@ -15,7 +15,11 @@ import {
   Sun
 } from 'lucide-react';
 
-export const Sidebar: React.FC = () => {
+interface SidebarProps {
+  isFocusModeHidden?: boolean;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({ isFocusModeHidden = false }) => {
   const {
     currentView,
     setView,
@@ -74,8 +78,9 @@ export const Sidebar: React.FC = () => {
   return (
     <>
       {/* ─────────────────────────────────────────────────────────────
-          1. DESKTOP SIDEBAR (md:flex) - Đặt bên trái, giải phóng 100% chiều cao cho câu hỏi
+          1. DESKTOP SIDEBAR (md:flex) - Ẩn hoàn toàn khi đang ở Desktop Focus Mode phòng thi
       ───────────────────────────────────────────────────────────── */}
+      {!isFocusModeHidden && (
       <aside
         aria-label="Thanh điều hướng bên trái"
         className={`hidden md:flex flex-col justify-between sticky top-0 h-screen bg-white dark:bg-[#090d16] border-r border-slate-200 dark:border-slate-800 transition-all duration-200 z-30 select-none flex-shrink-0 ${isCollapsed ? 'w-18' : 'w-56 lg:w-60'
@@ -215,15 +220,16 @@ export const Sidebar: React.FC = () => {
           </button>
         </div>
       </aside>
+      )}
 
       {/* ─────────────────────────────────────────────────────────────
-          2. MOBILE TOP SLIM BAR (md:hidden) - Chiều cao 48px gọn gàng
+          2. MOBILE TOP SLIM BAR (md:hidden) - Gọn gàng, đạt chuẩn vùng chạm 44x44px
       ───────────────────────────────────────────────────────────── */}
-      <header className="md:hidden bg-white dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 px-3.5 h-12 flex items-center justify-between flex-shrink-0">
+      <header className="md:hidden bg-white dark:bg-[#090d16] border-b border-slate-200 dark:border-slate-800 px-3 h-14 flex items-center justify-between flex-shrink-0">
         <button
           type="button"
           onClick={() => setView('dashboard')}
-          className="flex items-center gap-2 font-bold text-xs text-slate-900 dark:text-white rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="flex items-center gap-2 min-h-[44px] pr-1 font-bold text-xs text-slate-900 dark:text-white rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           <div aria-hidden="true" className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center shadow-sm">
             <svg viewBox="-1 0 19 19" xmlns="http://www.w3.org/2000/svg" className="w-5 h-5 fill-current" aria-hidden="true">
@@ -240,7 +246,7 @@ export const Sidebar: React.FC = () => {
           <button
             type="button"
             onClick={toggleDarkMode}
-            className="p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="p-2.5 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             aria-label={darkMode ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
           >
             {darkMode ? <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" /> : <Moon className="w-4 h-4 text-slate-600" aria-hidden="true" />}
@@ -248,7 +254,7 @@ export const Sidebar: React.FC = () => {
           <button
             type="button"
             onClick={() => setView('settings')}
-            className={`p-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${currentView === 'settings' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-slate-300'}`}
+            className={`p-2.5 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${currentView === 'settings' ? 'text-blue-600 dark:text-blue-400' : 'text-slate-600 dark:text-slate-300'}`}
             aria-label="Cài đặt"
           >
             <Settings className="w-4 h-4" aria-hidden="true" />
